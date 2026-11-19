@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { DEFAULT_BANNER_PRESETS, normalizePresets, groupPresets, makePresetId } from '../utils/bannerPresets';
+import { DEFAULT_BANNER_PRESETS, DOT_EMOJIS, MAX_LIST_DOTS, normalizePresets, groupPresets, makePresetId, presetDots } from '../utils/bannerPresets';
 
 const inputClass = 'w-full p-2 border border-gray-600 rounded text-xs md:text-sm';
 const buttonClass = 'px-3 py-1.5 text-xs md:text-sm rounded bg-gray-700 hover:bg-gray-600 text-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed';
@@ -224,6 +224,46 @@ export default function BannerPresetManager({ presets, onChange, onApply, select
                                             placeholder="e.g. 🇸🇪 or 🔴"
                                             className={inputClass}
                                         />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <label className="text-xs text-gray-300 mb-1 block">List dots (each line of a dotted list takes the next colour)</label>
+                                        <div className="flex flex-wrap items-center gap-2 mb-2">
+                                            <span className="text-lg leading-none tracking-wider" aria-label="Current sequence">
+                                                {presetDots(editing).map((dot, k) => (
+                                                    editing.dots?.length ? (
+                                                        <button
+                                                            key={k}
+                                                            type="button"
+                                                            onClick={() => updateEditing({ dots: editing.dots.filter((_, j) => j !== k) })}
+                                                            className="px-0.5 rounded hover:bg-red-900/50"
+                                                            title="Remove this dot"
+                                                        >
+                                                            {dot}
+                                                        </button>
+                                                    ) : <span key={k} className="px-0.5">{dot}</span>
+                                                ))}
+                                            </span>
+                                            <span className="text-xs text-gray-400">{editing.dots?.length ? 'custom · click a dot to remove it' : 'flag default'}</span>
+                                            {editing.dots?.length > 0 && (
+                                                <button type="button" onClick={() => updateEditing({ dots: [] })} className="text-xs text-blue-300 hover:text-blue-200">
+                                                    Flag default
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {DOT_EMOJIS.map(dot => (
+                                                <button
+                                                    key={dot}
+                                                    type="button"
+                                                    onClick={() => updateEditing({ dots: [...(editing.dots || []), dot].slice(0, MAX_LIST_DOTS) })}
+                                                    disabled={editing.dots?.length >= MAX_LIST_DOTS}
+                                                    className="h-9 w-9 rounded text-lg leading-none border border-gray-600 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title={editing.dots?.length ? 'Add to the sequence' : 'Start a custom sequence'}
+                                                >
+                                                    {dot}
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
                                     <div>
                                         <label className="text-xs text-gray-300 mb-1 block">Color</label>

@@ -16,9 +16,30 @@ export const stripMarkdown = (text) => text
     .replace(/(?<=\S)\*|\*(?=\S)/g, '')
     .replace(/ {2,}/g, ' ');
 
+// Dotted lists: every non-empty line starts with a coloured dot, cycling through the country's sequence
+// (Ukraine: 🔵, 🟡, 🔵 …). Line 1 normally keeps the post's flag instead; with dotFirstLine it gets a dot too
+// (and the post then has no flag). Empty lines get nothing and don't advance the sequence.
+export const applyListDots = (text, dots, dotFirstLine) => {
+    let n = 0;
+    return text
+        .split('\n')
+        .map((line, i) => (!line.trim() || (i === 0 && !dotFirstLine) ? line : `${dots[n++ % dots.length]} ${line}`))
+        .join('\n');
+};
+
+// Text as posted for one textbox: markdown removed, list dots applied. `flagless` means line 1 carries a dot,
+// so no flag emoji goes in front of it.
+const textboxPost = (el, dots) => {
+    const text = stripMarkdown(el.text || '').trim();
+    if (!el.dotted || !dots?.length) return { text, flagless: false };
+    return { text: applyListDots(text, dots, el.dotFirstLine), flagless: !!el.dotFirstLine };
+};
+
 // Textboxes are stacked from the bottom, so index 0 is the lowest box; reading order is reversed
-export const slideParagraphs = (slide) =>
-    [...slide.textElements].reverse().map(el => stripMarkdown(el.text || '').trim()).filter(Boolean);
+const slideItems = (slide, dots) =>
+    [...slide.textElements].reverse().map(el => textboxPost(el, dots)).filter(item => item.text);
+
+export const slideParagraphs = (slide, dots = []) => slideItems(slide, dots).map(item => item.text);
 
 export const withEmoji = (emoji, text) => (emoji ? `${emoji} ${text}` : text);
 
@@ -83,20 +104,21 @@ export const countInstagram = (text) => text.length + (text.match(/\n/g) || []).
 
 // Thread for X and Bluesky: every slide's textboxes in order, each prefixed with that slide's emoji,
 // then a plain "More:" post. The More post is optional: without a link it is marked `omitted` and not sent. The first Eurovision / Eurovision Asia mention becomes a hashtag. Each slide's original image goes on the first post from that slide.
-export const buildThreadPosts = (slides, emojis, moreLink) => {
+export const buildThreadPosts = (slides, emojis, moreLink, dots = []) => {
     const posts = [];
-    const tagged = hashtagFirstMentions(slides.flatMap(slideParagraphs));
+    const items = slides.map((slide, i) => slideItems(slide, dots[i]));
+    const tagged = hashtagFirstMentions(items.flat().map(item => item.text));
     let next = 0;
     slides.forEach((slide, slideIdx) => {
-        const paragraphs = slideParagraphs(slide).map(() => tagged[next++]);
+        const slidePosts = items[slideIdx].map(item => ({ ...item, text: tagged[next++] }));
         const image = slide.baseImage ? [slideImageRef(slide, slideIdx)] : [];
-        if (paragraphs.length === 0) {
+        if (slidePosts.length === 0) {
             if (image.length) posts.push({ slideIdx, text: '', images: image });
             return;
         }
-        paragraphs.forEach((p, i) => posts.push({
+        slidePosts.forEach((item, i) => posts.push({
             slideIdx,
-            text: withEmoji(emojis[slideIdx], p),
+            text: item.flagless ? item.text : withEmoji(emojis[slideIdx], item.text),
             images: i === 0 ? image : [],
         }));
     });
@@ -106,10 +128,13 @@ export const buildThreadPosts = (slides, emojis, moreLink) => {
 };
 
 // Instagram caption: all slides' paragraphs separated by blank lines; only the first starts with the emoji
-export const buildCaption = (slides, emoji) => {
-    const paragraphs = hashtagFirstMentions(slides.flatMap(slideParagraphs));
-    if (paragraphs.length === 0) return '';
-    return [withEmoji(emoji, paragraphs[0]), ...paragraphs.slice(1)].join('\n\n');
+// (unless that textbox puts a list dot on its first line instead)
+export const buildCaption = (slides, emoji, dots = []) => {
+    const items = slides.flatMap((slide, i) => slideItems(slide, dots[i]));
+    if (items.length === 0) return '';
+    const paragraphs = hashtagFirstMentions(items.map(item => item.text));
+    const first = items[0].flagless ? paragraphs[0] : withEmoji(emoji, paragraphs[0]);
+    return [first, ...paragraphs.slice(1)].join('\n\n');
 };
 
 export const slideImageRef = (slide, slideIdx) => ({

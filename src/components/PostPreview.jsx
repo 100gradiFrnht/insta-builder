@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import SendPanel from './SendPanel';
 import { PLATFORMS } from './platforms';
+import { presetDots } from '../utils/bannerPresets';
 import {
     LIMITS, MAX_IMAGES_PER_POST, MAX_CAROUSEL_SLIDES,
     buildThreadPosts, buildCaption, collectImageLibrary,
@@ -108,7 +109,9 @@ export default function PostPreview({ slides, presets, aspectRatio, moreLink, on
 
     // Every thread slot keeps its index (idx) into postImages. Posts the user removed, and posts left with no text
     // and no images, are shown in the list but never sent: Buffer rejects empty thread items.
-    const allPosts = buildThreadPosts(slides, emojis, moreLink).map((p, idx) => ({ ...p, idx, images: postImages[idx] }));
+    // List-dot sequence per slide, from that slide's banner preset
+    const dots = slides.map(slide => presetDots(presets.find(p => p.id === slide.selectedBannerPreset)));
+    const allPosts = buildThreadPosts(slides, emojis, moreLink, dots).map((p, idx) => ({ ...p, idx, images: postImages[idx] }));
     const entries = allPosts
         .filter(p => !p.omitted)
         .map(p => ({ ...p, removed: removed.has(p.idx), empty: !p.text.trim() && p.images.length === 0 }));
@@ -116,7 +119,7 @@ export default function PostPreview({ slides, presets, aspectRatio, moreLink, on
     const sentNumber = new Map(posts.map((p, n) => [p.idx, n + 1]));
     const moreSlot = allPosts.find(p => p.omitted);
     const activeIdx = entries.filter(p => !p.removed).map(p => p.idx); // slots that can hold images
-    const caption = buildCaption(slides, emojis[0]);
+    const caption = buildCaption(slides, emojis[0], dots);
     const library = [...collectImageLibrary(slides), ...uploads];
     const multiEmoji = slides.length > 1;
 

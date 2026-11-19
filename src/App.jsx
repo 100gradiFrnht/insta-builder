@@ -5,12 +5,12 @@ import { ASPECT_RATIOS, OVERLAY_PATHS } from './utils/constants';
 import { transformTextCase } from './utils/textTransform';
 import { parseMarkdown } from './utils/markdown';
 import { parseTextWithEmoji, loadEmojiImage } from './utils/emoji';
-import { findPresetForText, groupPresets } from './utils/bannerPresets';
+import { findPresetForText, groupPresets, presetDots } from './utils/bannerPresets';
 import useSharedBannerPresets from './utils/useSharedBannerPresets';
 import BannerPresetManager from './components/BannerPresetManager';
 import PostPreview from './components/PostPreview';
 import ErrorBoundary from './components/ErrorBoundary';
-import { extractMoreLink, countX, stripMarkdown } from './utils/socialPosts';
+import { extractMoreLink, countX, stripMarkdown, applyListDots } from './utils/socialPosts';
 
 // X allows 280; the emoji (2) and space (1) added in front of each post leave 277 for the textbox itself
 const TEXTBOX_CHAR_LIMIT = 277;
@@ -106,6 +106,10 @@ export default function App() {
                 status: presetSyncStatus, refresh: refreshBannerPresets, retry: retryPresetSync,
             } = useSharedBannerPresets();
             const [showPresetManager, setShowPresetManager] = useState(false);
+            // Dotted-list textboxes start each line with the current preset's coloured dots (canvas and posts)
+            const currentListDots = presetDots(bannerPresets.find(p => p.id === selectedBannerPreset));
+            const currentListDotsKey = currentListDots.join(''); // stable value for effect dependencies
+            const textboxDisplayText = (el) => (el.dotted ? applyListDots(el.text, currentListDots, el.dotFirstLine) : el.text);
             const [moreLink, setMoreLink] = useState('');
             const [previewSlides, setPreviewSlides] = useState(null); // slide snapshots while the post preview is open
             const [photoCredit, setPhotoCredit] = useState('');
@@ -1012,7 +1016,7 @@ export default function App() {
                         }
                     };
 
-                    const transformedText = transformTextCase(el.text, textCase);
+                    const transformedText = transformTextCase(textboxDisplayText(el), textCase);
                     const textMargin = 30;
                     const availableTextWidth = 965 - (textMargin * 2);
 
@@ -1108,7 +1112,7 @@ export default function App() {
                     };
 
                     // Apply text case transformation
-                    const transformedText = transformTextCase(el.text, textCase);
+                    const transformedText = transformTextCase(textboxDisplayText(el), textCase);
 
                     const wrapMarkdownSegments = (text, maxWidth) => {
                         const paragraphs = text.split('\n');
@@ -1556,7 +1560,7 @@ export default function App() {
                 if (fontsLoaded) {
                     renderCanvas().catch(err => console.error('Render error:', err));
                 }
-            }, [baseImage, permanentOverlays, selectedOverlay, textElements, imageScale, imagePosition, imageRotation, aspectRatio, additionalOverlays, showSafeMargins, useBlurBackground, blurIntensity, blurImage, useBaseImageForBlur, blurImageScale, blurImagePosition, blurImageRotation, textBoxMargin, globalFontSize, globalColor, globalFontFamily, globalFontWeight, globalFontStyle, globalTextAlign, globalJustify, globalTextCase, bannerText, bannerLetterSpacing, bannerColor, bannerFontSize, bannerFontFamily, bannerFontWeight, bannerFontStyle, bannerTextAlign, bannerTextCase, bannerOpacity, showBanner, showOverlay, photoCredit, fontsLoaded]);
+            }, [baseImage, permanentOverlays, selectedOverlay, textElements, imageScale, imagePosition, imageRotation, aspectRatio, additionalOverlays, showSafeMargins, useBlurBackground, blurIntensity, blurImage, useBaseImageForBlur, blurImageScale, blurImagePosition, blurImageRotation, textBoxMargin, globalFontSize, globalColor, globalFontFamily, globalFontWeight, globalFontStyle, globalTextAlign, globalJustify, globalTextCase, bannerText, bannerLetterSpacing, bannerColor, bannerFontSize, bannerFontFamily, bannerFontWeight, bannerFontStyle, bannerTextAlign, bannerTextCase, bannerOpacity, showBanner, showOverlay, photoCredit, fontsLoaded, currentListDotsKey]);
 
             // Always points to the latest renderCanvas — used by exportAllSlides
             const renderCanvasRef = useRef(renderCanvas);
@@ -2808,16 +2812,43 @@ export default function App() {
                                                         rows={Math.max(3, el.text.split('\n').length + Math.ceil(el.text.length / 60))}
                                                     />
                                                     {(() => {
-                                                        // Counted the way X counts the posted text (markdown stars removed)
-                                                        const count = countX(stripMarkdown(el.text).trim());
-                                                        const over = count > TEXTBOX_CHAR_LIMIT;
+                                                        // Counted the way X counts the posted text (markdown stars removed, list dots included).
+                                                        // A dot on line 1 replaces the flag, so the full 280 is available then.
+                                                        const plain = stripMarkdown(el.text).trim();
+                                                        const count = countX(el.dotted ? applyListDots(plain, currentListDots, el.dotFirstLine) : plain);
+                                                        const limit = el.dotted && el.dotFirstLine ? TEXTBOX_CHAR_LIMIT + 3 : TEXTBOX_CHAR_LIMIT;
+                                                        const over = count > limit;
                                                         return (
                                                             <div className={`text-right text-[11px] tabular-nums mb-2 ${over ? 'text-red-400 font-semibold' : 'text-gray-400'}`}>
-                                                                {count}/{TEXTBOX_CHAR_LIMIT}
+                                                                {count}/{limit}
                                                                 {over && ' · too long for one post'}
                                                             </div>
                                                         );
                                                     })()}
+
+                                                    {/* Dotted list: each non-empty line starts with the preset's coloured dot */}
+                                                    <div className="mb-2 space-y-1.5">
+                                                        <label className="flex items-center space-x-2 cursor-pointer">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={!!el.dotted}
+                                                                onChange={(e) => updateTextElement(el.id, { dotted: e.target.checked })}
+                                                                className="w-4 h-4 text-blue-600"
+                                                            />
+                                                            <span className="text-xs text-gray-200 font-medium">Dotted list {currentListDotsKey}</span>
+                                                        </label>
+                                                        {el.dotted && (
+                                                            <label className="flex items-center space-x-2 cursor-pointer pl-6">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={!!el.dotFirstLine}
+                                                                    onChange={(e) => updateTextElement(el.id, { dotFirstLine: e.target.checked })}
+                                                                    className="w-4 h-4 text-blue-600"
+                                                                />
+                                                                <span className="text-xs text-gray-300">Dot on 1st line too (replaces the flag in posts)</span>
+                                                            </label>
+                                                        )}
+                                                    </div>
 
                                                     {/* Custom settings checkbox */}
                                                     <label className="flex items-center space-x-2 mb-2 cursor-pointer">

@@ -70,6 +70,58 @@ export const DEFAULT_BANNER_PRESETS = [
 
 const STORAGE_KEY = 'escdiscord.bannerPresets.v1';
 
+// Coloured circles available as list dots; a preset's `dots` is a sequence of these (empty = default)
+export const DOT_EMOJIS = ['🔴', '🟠', '🟡', '🟢', '🔵', '🟣', '🟤', '⚫', '⚪'];
+
+// Picks the circle closest in hue to a banner colour, so presets without a chosen dot still get a fitting one
+export const dotFromColor = (hex) => {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return '🔵';
+    const [r, g, b] = m.slice(1).map(v => parseInt(v, 16) / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), light = (max + min) / 2, delta = max - min;
+    if (delta < 0.12) return light > 0.6 ? '⚪' : '⚫';
+    let hue = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    hue = (hue * 60 + 360) % 360;
+    if (hue < 15 || hue >= 330) return '🔴';
+    if (hue < 40) return light < 0.3 ? '🟤' : '🟠';
+    if (hue < 70) return '🟡';
+    if (hue < 165) return '🟢';
+    if (hue < 255) return '🔵';
+    return '🟣';
+};
+
+// Default list-dot sequence per preset, in flag order; lines cycle through it. Applies to presets saved before
+// list dots existed too. Many flags share colours, so some sequences repeat; any preset can set its own.
+const DEFAULT_LIST_DOTS = {
+    albania: '🔴⚫', andorra: '🔵🟡🔴', armenia: '🔴🔵🟠', australia: '🔵⚪🔴',
+    austria: '🔴⚪', azerbaijan: '🔵🔴🟢', belarus: '🔴🟢', belgium: '⚫🟡🔴',
+    bosnia: '🔵🟡', bulgaria: '⚪🟢🔴', canada: '🔴⚪', croatia: '🔴⚪🔵',
+    cyprus: '🟠⚪', czechia: '⚪🔴🔵', denmark: '🔴⚪', estonia: '🔵⚫⚪',
+    finland: '⚪🔵', france: '🔵⚪🔴', georgia: '⚪🔴', germany: '⚫🔴🟡',
+    greece: '🔵⚪', hungary: '🔴⚪🟢', iceland: '🔵⚪🔴', ireland: '🟢⚪🟠',
+    israel: '🔵⚪', italy: '🟢⚪🔴', kazakhstan: '🔵🟡', kosovo: '🔵🟡⚪',
+    latvia: '🔴⚪', lithuania: '🟡🟢🔴', luxembourg: '🔴⚪🔵', malta: '⚪🔴',
+    moldova: '🔵🟡🔴', monaco: '🔴⚪', montenegro: '🔴🟡', morocco: '🔴🟢',
+    netherlands: '🔴⚪🔵', northmacedonia: '🔴🟡', norway: '🔴⚪🔵', poland: '⚪🔴',
+    portugal: '🟢🔴🟡', romania: '🔵🟡🔴', russia: '⚪🔵🔴', sanmarino: '⚪🔵',
+    serbia: '🔴🔵⚪', slovakia: '⚪🔵🔴', slovenia: '⚪🔵🔴', spain: '🔴🟡',
+    sweden: '🔵🟡', switzerland: '🔴⚪', turkiye: '🔴⚪', ukraine: '🔵🟡',
+    uk: '🔵⚪🔴', bangladesh: '🟢🔴', bhutan: '🟡🟠', cambodia: '🔵🔴',
+    laos: '🔴🔵⚪', malaysia: '🔴⚪🔵🟡', nepal: '🔴🔵', philippines: '🔵🔴🟡',
+    southkorea: '🔴🔵⚫', thailand: '🔴⚪🔵', vietnam: '🔴🟡', breaking: '🔴',
+};
+
+const splitDots = (s) => [...new Intl.Segmenter().segment(s)].map(g => g.segment);
+
+// The default sequence for a preset: its flag colours, or one dot matching its banner colour
+export const defaultPresetDots = (preset) =>
+    (DEFAULT_LIST_DOTS[preset?.id] ? splitDots(DEFAULT_LIST_DOTS[preset.id]) : [dotFromColor(preset?.bgColor)]);
+
+// The list-dot sequence for a preset: its own if set, otherwise the default
+export const presetDots = (preset) => (preset?.dots?.length ? preset.dots : defaultPresetDots(preset));
+
+export const MAX_LIST_DOTS = 4;
+
 export const sanitizePreset = (p) => ({
     id: String(p.id),
     group: typeof p.group === 'string' ? p.group : '',
@@ -79,6 +131,7 @@ export const sanitizePreset = (p) => ({
     align: ['left', 'center', 'right'].includes(p.align) ? p.align : 'left',
     bgColor: /^#[0-9a-f]{6}$/i.test(p.bgColor) ? p.bgColor : '#000f85',
     match: typeof p.match === 'string' ? p.match : '',
+    dots: (Array.isArray(p.dots) ? p.dots : []).filter(d => DOT_EMOJIS.includes(d)).slice(0, 4),
 });
 
 // Validates a parsed preset list; throws on malformed input. Ensures 'custom' exists and ids are unique.
