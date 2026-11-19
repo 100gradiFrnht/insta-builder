@@ -380,16 +380,31 @@ export default function App() {
                 setCurrentSlideIdx(idx);
             };
 
+            // New slides go right after the current one, so a slide can be added in between
             const addSlide = () => {
                 const fresh = defaultSlide();
-                const newIdx = slides.length;
+                const newIdx = currentSlideIdx + 1;
                 setSlides(prev => {
                     const updated = [...prev];
                     updated[currentSlideIdx] = captureSlide();
-                    return [...updated, fresh];
+                    updated.splice(newIdx, 0, fresh);
+                    return updated;
                 });
                 restoreSlide(fresh);
                 setCurrentSlideIdx(newIdx);
+            };
+
+            // Moves the current slide one place earlier (-1) or later (+1); it stays selected
+            const moveSlide = (delta) => {
+                const target = currentSlideIdx + delta;
+                if (target < 0 || target >= slides.length) return;
+                setSlides(prev => {
+                    const updated = [...prev];
+                    updated[currentSlideIdx] = captureSlide();
+                    [updated[currentSlideIdx], updated[target]] = [updated[target], updated[currentSlideIdx]];
+                    return updated;
+                });
+                setCurrentSlideIdx(target);
             };
 
             const deleteSlide = (idx) => {
@@ -1756,7 +1771,7 @@ export default function App() {
                                     </div>
 
                                     {/* Slide tabs */}
-                                    <div className="flex items-center gap-1 mb-3">
+                                    <div className="flex flex-wrap items-center gap-1 mb-3">
                                         <span className="text-sm text-gray-400 mr-1">Slides</span>
                                         {slides.map((_, i) => (
                                             <button
@@ -1774,8 +1789,27 @@ export default function App() {
                                         <button
                                             onClick={addSlide}
                                             className="px-3 py-1 rounded text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 transition"
-                                            title="Add slide"
+                                            title="Add a slide after this one"
+                                            aria-label="Add slide"
                                         >+</button>
+                                        {slides.length > 1 && (
+                                            <>
+                                                <button
+                                                    onClick={() => moveSlide(-1)}
+                                                    disabled={currentSlideIdx === 0}
+                                                    className="px-2.5 py-1 rounded text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title="Move this slide earlier"
+                                                    aria-label="Move slide earlier"
+                                                >←</button>
+                                                <button
+                                                    onClick={() => moveSlide(1)}
+                                                    disabled={currentSlideIdx === slides.length - 1}
+                                                    className="px-2.5 py-1 rounded text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title="Move this slide later"
+                                                    aria-label="Move slide later"
+                                                >→</button>
+                                            </>
+                                        )}
                                         {slides.length > 1 && (
                                             <button
                                                 onClick={() => deleteSlide(currentSlideIdx)}
