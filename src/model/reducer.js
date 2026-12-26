@@ -1,6 +1,6 @@
 // All changes to a post. Components dispatch these actions; nothing else changes post data.
 import { bannerFromPreset, createSlide, createTextbox, newId } from './post';
-import { followEmoji, instagramCaption, threadPosts, withPictures } from './social';
+import { followEmoji, instagramCaption, slidePicture, threadPosts, withPictures } from './social';
 import { MAX_IMAGES_PER_POST } from '../utils/socialPosts';
 
 const updateSlide = (post, slideId, update) => ({ ...post, slides: post.slides.map(s => (s.id === slideId ? update(s) : s)) });
@@ -127,7 +127,7 @@ const actions = {
         const { pictures } = threadPosts(post).find(p => p.key === key);
         const missing = post.slides.filter(s => !pictures.some(p => p.type === 'slide' && p.slideId === s.id))
             .slice(0, MAX_IMAGES_PER_POST - pictures.length)
-            .map(s => threadPosts(post).flatMap(p => p.pictures).find(p => p.slideId === s.id) ?? { id: `slide-${s.id}`, type: 'slide', slideId: s.id, photoOnly: false, hidden: [] });
+            .map(s => threadPosts(post).flatMap(p => p.pictures).find(p => p.slideId === s.id) ?? slidePicture(s.id));
         return withPictures(post, key, [...pictures, ...missing]);
     },
 };

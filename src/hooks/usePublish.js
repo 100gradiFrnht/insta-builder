@@ -9,10 +9,10 @@
 //   unknown     the connection dropped and we could not find out: check Buffer first
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newId } from '../model/post';
-import { instagramCaption, postsToSend } from '../model/social';
+import { instagramCaption, isPhotoOnly, postsToSend } from '../model/social';
 import { canvasToBlob, drawSlide } from '../drawing/drawSlide';
 import { getAsset } from '../storage/assets';
-import { compressPicture, fetchPostStatuses, fetchSent, rememberPassword, sendPosts, uploadImage } from '../utils/bufferClient';
+import { checkPassword, compressPicture, fetchPostStatuses, fetchSent, rememberPassword, sendPosts, uploadImage } from '../utils/bufferClient';
 
 const POLL_EVERY = 4000;
 const POLL_TIMES = 45;
@@ -23,8 +23,8 @@ const wait = (seconds) => new Promise(resolve => setTimeout(resolve, seconds * 1
 const drawPicture = async (post, picture) => {
     if (picture.type === 'asset') return compressPicture(getAsset(picture.assetId).image);
     const slide = post.slides.find(s => s.id === picture.slideId);
-    const photo = getAsset(slide.photo.assetId);
-    return compressPicture(picture.photoOnly && photo ? photo.image : await drawSlide(post, slide, { hidden: picture.hidden }));
+    const photo = isPhotoOnly(picture, slide) && getAsset(slide.photo.assetId);
+    return compressPicture(photo ? photo.image : await drawSlide(post, slide, { hidden: picture.hidden }));
 };
 
 export const isDone = (rows) => Object.values(rows).every(r => ['posted', 'scheduled', 'refused', 'failed', 'unknown'].includes(r.state));
@@ -93,6 +93,7 @@ export function usePublish() {
         const pictureKey = (p) => JSON.stringify(p) + (p.type === 'slide' ? slideKey(p.slideId) : '');
         const instagramPictures = [];
         try {
+            await checkPassword(password);
             for (const [i, picture] of threadPictures.entries()) {
                 setRows(threadServices, { state: 'uploading', text: `Uploading image ${i + 1} of ${threadPictures.length}` });
                 await upload(pictureKey(picture), () => drawPicture(post, picture));

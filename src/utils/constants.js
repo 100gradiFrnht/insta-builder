@@ -7,3 +7,5 @@ export const ASPECT_RATIOS = {
 
 // Our logo, inside a transparent picture as large as the slide
 export const logoPath = (color, size) => `${import.meta.env.BASE_URL}overlays/overlay-${color}-${size.replace(':', '-')}.png`;
+
+export const FONTS = ['Helvetica Neue', 'Singing Sans', 'Singing Sans Swash', 'Singing Sans Alternative'];

@@ -1,7 +1,6 @@
 // The team's event logos. Works like the banner presets: changes save by themselves and a version number keeps two
 // people from overwriting each other. Changing them needs the posting password.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_LOGOS } from '../utils/logos';
 import { fetchLogos, saveLogos, savedPassword } from '../utils/bufferClient';
 
 const SAVE_DELAY = 700;
@@ -17,14 +16,14 @@ export function useTeamLogos() {
     const latest = useRef(null);
 
     const show = useCallback((list) => { latest.current = list; setLogos(list); }, []);
-    const accept = useCallback((data) => { version.current = data.version; show(data.logos ?? DEFAULT_LOGOS); }, [show]);
+    const accept = useCallback((data) => { version.current = data.version; show(data.logos ?? []); }, [show]);
 
     const refresh = useCallback(async () => {
         try {
             const data = await fetchLogos();
             if (!pending.current) { accept(data); setStatus('synced'); }
         } catch {
-            if (!latest.current) show(DEFAULT_LOGOS); // the built-in logo works without the server
+            if (!latest.current) show([]); // the built-in logos work without the server
             setStatus('error');
         }
     }, [accept, show]);

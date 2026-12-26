@@ -22,7 +22,10 @@ const slideItems = (slide) => {
     return slide.photo.assetId || slide.background.assetId ? [{ key: slide.id, source: '', text: '', flagless: false }] : [];
 };
 
-export const slidePicture = (slideId) => ({ id: `slide-${slideId}`, type: 'slide', slideId, photoOnly: false, hidden: [] });
+// X and Bluesky get the photo only, unless someone chooses the full slide
+export const slidePicture = (slideId) => ({ id: `slide-${slideId}`, type: 'slide', slideId, photoOnly: true, hidden: [] });
+// A slide without a photo can only be shown as a full slide
+export const isPhotoOnly = (picture, slide) => picture.photoOnly && !!slide.photo.assetId;
 
 // The thread for X and Bluesky. Each post: { key, slideId, text, slideText, edited, stale, removed, pictures }
 export function threadPosts(post) {
@@ -31,7 +34,7 @@ export function threadPosts(post) {
     const all = post.slides.map(slide => ({ slide, items: slideItems(slide) }));
     const tagged = hashtagFirstMentions(all.flatMap(({ items }) => items.map(i => i.text)));
     const keys = new Set(all.flatMap(({ items }) => items.map(i => i.key)));
-    // A slide's picture goes on its first post, unless someone placed it on another post
+    // A slide's photo goes on its first post, unless someone placed it on another post
     const placed = new Set(Object.entries(changes)
         .filter(([key]) => keys.has(key))
         .flatMap(([, c]) => (c.pictures || []).filter(p => p.type === 'slide').map(p => p.slideId)));
@@ -43,7 +46,7 @@ export function threadPosts(post) {
         const slideText = item.flagless || !text ? text : withEmoji(slideEmoji(slide), text);
         const edited = change.text !== undefined;
         const pictures = change.pictures?.filter(p => p.type !== 'slide' || slideIds.has(p.slideId))
-            ?? (i === 0 && !placed.has(slide.id) ? [slidePicture(slide.id)] : []);
+            ?? (i === 0 && slide.photo.assetId && !placed.has(slide.id) ? [slidePicture(slide.id)] : []);
         return {
             key: item.key, slideId: slide.id, source: item.source, slideText,
             text: edited ? change.text : slideText,

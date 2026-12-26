@@ -23,7 +23,7 @@ export function textTools(ctx, { loadEmoji }, { isIOS, isMacSafari }) {
                     if (isIOS) emojiOffset = 0.15;
                     else if (isMacSafari) emojiOffset = 0.10;
                     // Singing Sans specific offset
-                    if (fontFamily === 'Singing Sans') emojiOffset = -0.10;
+                    if (fontFamily.startsWith('Singing Sans')) emojiOffset = -0.10;
                     const emojiY = y + fontSize * emojiOffset;
                     ctx.drawImage(emojiImg, currentX, emojiY, emojiSize, emojiSize);
                     currentX += emojiSize + 6; // 6px gap between emojis

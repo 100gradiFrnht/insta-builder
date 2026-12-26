@@ -13,7 +13,7 @@ import { useToast } from '../ui/Toast';
 import { SlideThumbnail } from '../editor/SlideCanvas';
 import { AutoTextarea } from '../editor/TextPanel';
 import { formatDateTime } from '../project/ProjectDialogs';
-import { PlatformIcon, platformNames } from '../platforms';
+import { PLATFORMS, PlatformIcon, PlatformToggles, platformNames } from '../platforms';
 import { AddPictures } from './AddPictures';
 import { PublishProgress } from './PublishProgress';
 import { PublishingLog } from './PublishingLog';
@@ -118,46 +118,20 @@ function InstagramColumn({ isDesktop }) {
     );
 }
 
-// X and Bluesky as one choice, with a menu for only one of them; Instagram next to it
-function PlatformChoice({ thread, setThread, instagram, setInstagram, isDesktop }) {
-    const box = (on) => cx('flex h-10 max-lg:h-11 items-center rounded-lg border bg-gray-900', on ? 'border-blue-300' : 'border-gray-500 text-gray-400');
-    const tick = (on) => (on ? <Check className="size-4 text-blue-300" aria-hidden /> : <span className="size-4" />);
-    const names = { both: 'X and Bluesky', twitter: 'Only X', bluesky: 'Only Bluesky' };
-    const [last, setLast] = useState('both');
-    return (
-        <div className="flex gap-2">
-            <div className={box(thread)}>
-                <button type="button" role="checkbox" aria-checked={!!thread} aria-label={`Post to ${names[thread ?? last].replace('Only ', '')}`} onClick={() => { if (thread) setLast(thread); setThread(thread ? null : last); }} className="flex h-full items-center gap-2 rounded-l-lg pl-3 pr-1">
-                    {tick(thread)}
-                    {(thread ?? last) !== 'bluesky' && <PlatformIcon id="twitter" className="size-4" />}
-                    {(thread ?? last) !== 'twitter' && <PlatformIcon id="bluesky" className="size-4" />}
-                    {isDesktop && <span className="font-medium">{names[thread ?? last]}</span>}
-                </button>
-                <Menu
-                    width={260} items={Object.entries(names).map(([value, label]) => ({ label, icon: thread === value ? Check : undefined, checked: thread === value, onSelect: () => setThread(value) }))}
-                    trigger={props => <button type="button" aria-label="Choose X, Bluesky or both" className="flex h-full items-center rounded-r-lg px-2.5" {...props}><ChevronDown className="size-4" aria-hidden /></button>}
-                />
-            </div>
-            <button type="button" role="checkbox" aria-checked={instagram} aria-label="Post to Instagram" onClick={() => setInstagram(!instagram)} className={cx(box(instagram), 'gap-2 px-3')}>
-                {tick(instagram)}<PlatformIcon id="instagram" className="size-4" />{isDesktop && <span className="font-medium">Instagram</span>}
-            </button>
-        </div>
-    );
-}
-
 function Preview({ presets, onClose }) {
     const { post, newPost } = useEditor();
     const isDesktop = useIsDesktop();
     const { state, error, publish, check, dismiss } = usePublish();
     const [tab, setTab] = useState('thread');
-    const [thread, setThread] = useState('both'); // 'both', 'twitter', 'bluesky' or null
-    const [instagram, setInstagram] = useState(true);
+    // Every preview starts with all platforms, so one that was off once is never forgotten
+    const [services, setServices] = useState(() => PLATFORMS.map(p => p.id));
+    const toggle = (id) => setServices(on => PLATFORMS.map(p => p.id).filter(s => on.includes(s) !== (s === id)));
     const [dueAt, setDueAt] = useState(null);
     const [password, setPassword] = useState(savedPassword);
     const [open, setOpen] = useState(null); // 'schedule', 'confirm', 'log' or the key of the post to add pictures to
 
-    const threadServices = thread === 'both' ? ['twitter', 'bluesky'] : thread ? [thread] : [];
-    const services = [...threadServices, ...(instagram ? ['instagram'] : [])];
+    const threadServices = services.filter(s => s !== 'instagram');
+    const instagram = services.includes('instagram');
     let number = 0;
     const entries = threadPosts(post).map(e => ({ ...e, number: e.removed ? null : ++number }));
     const sending = postsToSend(post).length;
@@ -171,7 +145,7 @@ function Preview({ presets, onClose }) {
     const carousel = post.slides.length > 1 ? `Carousel of ${post.slides.length}` : 'One picture';
     const passwordField = (props) => <input type="password" aria-label="Posting password" placeholder="Posting password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className={fieldClass} {...props} />;
     const publishButton = <Button variant="primary" icon={Send} disabled={!services.length || !password || problems.length > 0} onClick={() => setOpen('confirm')} className="max-lg:w-full">{dueAt ? 'Schedule' : 'Publish'}</Button>;
-    const platforms = <PlatformChoice {...{ thread, setThread, instagram, setInstagram, isDesktop }} />;
+    const platforms = <PlatformToggles selected={services} onToggle={toggle} />;
     const footer = (
         <div className="shrink-0 space-y-3 border-t border-gray-700 px-6 max-lg:px-4 py-4 max-lg:pb-[max(1rem,env(safe-area-inset-bottom))]">
             {(problems.length > 0 || error) && (
@@ -212,8 +186,8 @@ function Preview({ presets, onClose }) {
             >
                 {isDesktop ? (
                     <div className="flex min-h-0 flex-1">
-                        <section className={cx('flex-1 min-w-0 overflow-y-auto border-r border-gray-700 px-6 py-5', !thread && 'opacity-50')}>
-                            <h2 className="mb-3 flex items-center gap-2 min-h-5"><PlatformIcon id="twitter" className="size-4" /><PlatformIcon id="bluesky" className="size-4" /><span className="font-semibold">X and Bluesky</span><span className="text-xs text-gray-400">{thread ? `${thread === 'both' ? 'Same thread on both' : ONLY[thread]} · ${plural(sending, 'post')}` : 'Not posting'}</span></h2>
+                        <section className={cx('flex-1 min-w-0 overflow-y-auto border-r border-gray-700 px-6 py-5', !threadServices.length && 'opacity-50')}>
+                            <h2 className="mb-3 flex items-center gap-2 min-h-5">{['twitter', 'bluesky'].map(id => <PlatformIcon key={id} id={id} className={cx('size-4', !services.includes(id) && 'opacity-40')} />)}<span className="font-semibold">X and Bluesky</span><span className="text-xs text-gray-400">{threadServices.length ? `${threadServices.length === 2 ? 'Same thread on both' : ONLY[threadServices[0]]} · ${plural(sending, 'post')}` : 'Not posting'}</span></h2>
                             {threadColumn}
                         </section>
                         <section className={cx('flex-1 min-w-0 overflow-y-auto px-6 py-5', !instagram && 'opacity-50')}>

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, GripVertical, Italic, List, Plus, Trash2 } from 'lucide-react';
 import { useEditor } from '../../hooks/useEditor';
 import { slideEmoji } from '../../model/post';
+import { FONTS } from '../../utils/constants';
 import { LIMITS, applyListDots, countX, stripMarkdown } from '../../utils/socialPosts';
 import { Button, Checkbox, Collapse, ColorField, Heading, IconButton, NumberField, NumberInput, Section, Segmented, Select, cx, fieldClass } from '../ui/controls';
 
-export const FONTS = ['Helvetica Neue', 'Singing Sans'];
 export const TEXT_CASES = [['default', 'As typed'], ['uppercase', 'UPPERCASE'], ['lowercase', 'lowercase'], ['titlecase', 'Title Case'], ['sentencecase', 'Sentence case']];
 export const ALIGNMENTS = [
     { value: 'left', icon: AlignLeft, ariaLabel: 'Align left' }, { value: 'center', icon: AlignCenter, ariaLabel: 'Center' },

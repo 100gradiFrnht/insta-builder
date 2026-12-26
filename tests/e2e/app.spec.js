@@ -74,7 +74,44 @@ test.describe('exporting', () => {
     });
 });
 
+test('the toolbar under the slide fits in every window width, also with a background picture', async ({ page }) => {
+    await openEditor(page);
+    const toolbar = page.getByRole('toolbar', { name: 'Picture position' });
+    const fits = async () => {
+        for (const width of [1920, 1440, 1380, 1280, 1140, 1100, 1024]) {
+            await page.setViewportSize({ width, height: 800 });
+            await expect.poll(() => toolbar.evaluate(bar => {
+                const outer = bar.getBoundingClientRect(), main = bar.parentElement.getBoundingClientRect();
+                return bar.scrollWidth <= bar.clientWidth && outer.left >= main.left && outer.right <= main.right
+                    && bar.lastElementChild.getBoundingClientRect().right <= outer.right;
+            }), `at ${width} px`).toBe(true);
+        }
+    };
+    await fits();
+    await drawCase(page, Object.values(cases).find(c => c.photo && c.background?.file));
+    await expect(toolbar.getByRole('radio', { name: 'Background' })).toBeVisible();
+    await fits();
+});
+
 test.describe('drafts', () => {
+    for (const [width, height] of [[1440, 900], [1024, 700], [390, 844]]) {
+        test(`the message about the draft is centred under the slide at ${width} px`, async ({ page }) => {
+            await page.setViewportSize({ width, height });
+            await openEditor(page);
+            await page.evaluate(() => { const { post, open } = window.__editorTest; open({ ...post, name: 'Mine' }); });
+            await saved(page);
+            page.on('dialog', d => d.accept());
+            await page.reload();
+            const message = page.locator('[popover=manual]');
+            await expect(message).toContainText('Your draft is back');
+            const box = await message.boundingBox();
+            const slide = await page.getByRole('img', { name: 'Slide 1' }).boundingBox();
+            expect(Math.abs(box.x + box.width / 2 - (slide.x + slide.width / 2))).toBeLessThan(2);
+            expect(box.x).toBeGreaterThanOrEqual(8);
+            expect(box.y).toBeGreaterThan(height * 0.7);
+            expect(box.y + box.height).toBeLessThan(height);
+        });
+    }
     test('a refresh brings everything back, pictures included', async ({ page }) => {
         await openEditor(page);
         await tab(page, 'Image');
@@ -357,6 +394,9 @@ test.describe('with the Worker', () => {
 
     test('publishes to all three platforms', async ({ page, request }) => {
         await start(page, request);
+        await tab(page, 'Image');
+        await addPhoto(page);
+        await tab(page, 'Text');
         await firstBox(page).fill('Eurovision *starts*');
         await page.getByRole('button', { name: 'Add slide' }).click();
         await firstBox(page).fill('Second');
@@ -367,7 +407,14 @@ test.describe('with the Worker', () => {
         await expect(page.getByRole('link', { name: 'View post' })).toHaveCount(3);
         const { posts } = await settings(request);
         const [x, instagram] = ['twitter', 'instagram'].map(id => posts.find(p => p.channelId === id));
-        expect(x.metadata.twitter.thread.map(p => [p.text, p.assets.length])).toEqual([['#Eurovision starts', 1], ['Second', 1], ['More: https://eurovoix.com/x', 0]]);
+        // The photo by itself; the second slide has none
+        expect(x.metadata.twitter.thread.map(p => [p.text, p.assets.length])).toEqual([['#Eurovision starts', 1], ['Second', 0], ['More: https://eurovoix.com/x', 0]]);
+        const sizeOf = (asset) => page.evaluate(async (url) => {
+            const { width, height } = await createImageBitmap(await (await fetch(url)).blob());
+            return width / height;
+        }, `/__fake-worker/${JSON.stringify(asset).match(/https?:[^"]+/)[0].replace(/^https?:\/\/[^/]+\/(__fake-worker\/)?/, '')}`);
+        expect(await sizeOf(x.metadata.twitter.thread[0].assets[0])).toBeCloseTo(1200 / 800, 2);
+        expect(await sizeOf(instagram.assets[0])).toBeCloseTo(4 / 5, 2);
         expect([instagram.text, instagram.assets.length]).toEqual(['#Eurovision starts\n\nSecond', 2]);
         await page.getByRole('button', { name: 'Start a new post' }).click();
         await expect(firstBox(page)).toHaveValue('Your text here');
@@ -376,10 +423,15 @@ test.describe('with the Worker', () => {
     test('sends edited texts, chosen pictures and platforms exactly as shown', async ({ page, request }) => {
         await start(page, request);
         await firstBox(page).fill('One');
+        await tab(page, 'Image');
+        await addPhoto(page);
         await page.getByRole('button', { name: 'Add slide' }).click();
+        await addPhoto(page, 'photo-tall.png');
+        await tab(page, 'Text');
         await firstBox(page).fill('Two');
         await openPreview(page);
         const dialog = preview(page);
+        await expect(dialog.getByRole('radio', { name: 'Photo only' })).toBeChecked();
         await dialog.getByRole('textbox', { name: 'Post 1 text' }).fill('Eurovision, my way');
         await expect(dialog.getByText('Edited', { exact: true })).toBeVisible();
         await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
@@ -388,9 +440,11 @@ test.describe('with the Worker', () => {
         await page.getByRole('button', { name: 'Add 1 picture' }).click();
         await dialog.getByRole('button', { name: 'Post 2 options' }).click();
         await page.getByRole('menuitem', { name: 'Remove from thread' }).click();
-        await dialog.getByRole('checkbox', { name: 'Post to Instagram' }).click();
-        await dialog.getByRole('button', { name: 'Choose X, Bluesky or both' }).click();
-        await page.getByRole('menuitemradio', { name: 'Only Bluesky' }).click();
+        const platforms = dialog.getByRole('group', { name: 'Platforms to post to' });
+        await expect(platforms.getByRole('button', { pressed: true })).toHaveCount(3);
+        await platforms.getByRole('button', { name: 'Instagram' }).click();
+        await platforms.getByRole('button', { name: 'X', exact: true }).click();
+        await expect(platforms.getByRole('button', { pressed: true })).toHaveAccessibleName('Bluesky');
         await publish(page, 1);
         await expect(page.getByRole('dialog', { name: 'Published to Bluesky' })).toBeVisible();
         const { posts } = await settings(request);
@@ -453,7 +507,7 @@ test.describe('with the Worker', () => {
         await preview(page).getByLabel('Posting password').fill('nope');
         await expect(preview(page).getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
         await preview(page).getByRole('textbox', { name: 'Post 1 text' }).fill('short');
-        await preview(page).getByRole('checkbox', { name: 'Post to Instagram' }).click();
+        await preview(page).getByRole('button', { name: 'Instagram', exact: true }).click();
         await preview(page).getByRole('button', { name: 'Publish', exact: true }).click();
         await page.getByRole('button', { name: 'Publish to 2' }).click();
         await expect(preview(page).getByText('Wrong posting password')).toBeVisible();
@@ -504,8 +558,8 @@ test.describe('with the Worker', () => {
         await expect(page.getByText('Saved for everyone')).toBeVisible();
         expect(await page.evaluate(() => window.hacked)).toBeUndefined();
         const { logos } = await (await request.get('/__fake-worker/logos')).json();
-        expect(logos.map(l => [l.name, l.group, l.flag])).toEqual([['Eurovision 2027', 'Eurovision', ''], ['Melodifestivalen', 'National finals', '🇸🇪'], ['photo tall', 'Other', '']]);
-        expect((await request.get(`/__fake-worker/logos/files/${logos[1].file.id}`)).headers()['content-type']).toBe('image/png');
+        expect(logos.map(l => [l.name, l.group, l.flag])).toEqual([['Melodifestivalen', 'National finals', '🇸🇪'], ['photo tall', 'Other', '']]);
+        expect((await request.get(`/__fake-worker/logos/files/${logos[0].file.id}`)).headers()['content-type']).toBe('image/png');
 
         await page.getByRole('button', { name: 'Back' }).click();
         await page.getByRole('searchbox', { name: 'Search logos' }).fill('swed');
@@ -519,9 +573,29 @@ test.describe('with the Worker', () => {
         await page.getByRole('button', { name: 'Manage logos' }).click();
         await page.getByRole('button', { name: 'Delete', exact: true }).click();
         await page.getByRole('button', { name: 'Delete logo' }).click();
-        await expect.poll(async () => (await (await request.get('/__fake-worker/logos')).json()).logos.length).toBe(2);
+        await expect.poll(async () => (await (await request.get('/__fake-worker/logos')).json()).logos.length).toBe(1);
         await page.keyboard.press('Escape');
         await expectSamePicture(page, (await drawOpen(page)), withLogo);
+    });
+
+    test('official logos are there without the Worker or a password, in both colours', async ({ page }) => {
+        await openEditor(page);
+        await page.route('**/__fake-worker/logos', route => route.abort());
+        await tab(page, 'Image');
+        await page.getByRole('switch', { name: 'Event logo' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Choose an event logo' });
+        await expect(dialog.getByRole('button', { name: 'Eurovision 2027', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await dialog.getByRole('searchbox', { name: 'Search logos' }).fill('swed');
+        await expect(dialog.getByRole('button', { name: /swed/i })).toHaveCount(3);
+        await dialog.getByRole('button', { name: 'Junior Eurovision Sweden' }).click();
+        await dialog.getByRole('radio', { name: 'Dark blue' }).click(); // keeps the choice
+        await dialog.getByRole('button', { name: 'Use this logo' }).click();
+        await expect(page.getByText('On all slides')).toBeVisible();
+        expect((await openPost(page)).eventLogo).toMatchObject({ on: true, logoId: 'jesc-sweden-blue', name: 'Junior Eurovision Sweden' });
+
+        await page.getByRole('button', { name: 'Change' }).click();
+        await expect(dialog.getByRole('radio', { name: 'Dark blue' })).toBeChecked();
+        await expect(dialog.getByRole('button', { name: 'Junior Eurovision Sweden' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     test('banner presets save for everyone, and someone else\'s change is not overwritten', async ({ page, request }) => {

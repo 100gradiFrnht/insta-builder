@@ -130,7 +130,7 @@ export async function drawBanner(ctx, dimensions, post, slide, textBoxHeights, {
                     // Banner uses textBaseline 'middle', so center the emoji vertically
                     // Singing Sans specific offset
                     let bannerEmojiOffset = 0;
-                    if (bannerFontFamily === 'Singing Sans') bannerEmojiOffset = -0.10;
+                    if (bannerFontFamily.startsWith('Singing Sans')) bannerEmojiOffset = -0.10;
                     const bannerEmojiY = textY - emojiSize / 2 + bannerFontSize * bannerEmojiOffset;
                     ctx.drawImage(emojiImg, currentX, bannerEmojiY, emojiSize, emojiSize);
                     currentX += emojiSize + letterSpacingPx;

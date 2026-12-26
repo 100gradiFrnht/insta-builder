@@ -10,6 +10,8 @@ Plain JavaScript, no state library, no UI framework.
   `POST /buffer/send` publishes real posts. Never call either on the live Worker.
 - `npm run dev` and all tests use a fake Worker. Production builds use the live one, **including `npm run preview`**.
 - Never ask for, print, log or commit the posting password or the Buffer key.
+- Two versions are live, sharing one Worker: the old one at `/insta-builder/`, pinned to a commit in
+  `.github/workflows/deploy.yml`, and `main` at `/insta-builder/new/`.
 - A push to `main` deploys the live site. Do not commit, push, merge, run `npm run deploy` or deploy the Worker unless
   asked. The Worker must keep working with the site that is live.
 
@@ -36,6 +38,7 @@ Plain JavaScript, no state library, no UI framework.
 - `src/drawing/`: draws a slide. `renderSlide` uses only its arguments. `drawSlide` gives every drawing its own canvas
 - `src/hooks/`: `useEditor` (the open post, for all components), exporting, publishing, team logos
 - `src/components/`: by area. `ui/` has the shared controls, windows, menus and messages
+- `src/utils/builtInLogos.js`: the official Eurovision logos in `public/logos`, for everyone. The team's own logos are on the Worker
 - `src/utils/`: hashtags, dots and character counting, banner presets, calls to the Worker. The address is in `src/config.js`
 - `worker/`: the Worker. `cors-proxy.js` routes to presets, logos and Buffer; `log.js` is the publishing log
 - `dev/fake-worker.js`: runs the code in `worker/` with in-memory storage and a pretend Buffer

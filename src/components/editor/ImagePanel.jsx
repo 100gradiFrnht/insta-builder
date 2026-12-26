@@ -3,6 +3,7 @@ import { ImagePlus, Link, Upload } from 'lucide-react';
 import { useEditor } from '../../hooks/useEditor';
 import { usePickPictures } from '../../hooks/useAddPicture';
 import { getAsset } from '../../storage/assets';
+import { isDarkLogo } from '../../utils/builtInLogos';
 import { Button, Collapse, Field, Heading, NumberInput, Section, Segmented, Slider, Switch, TextField, cx } from '../ui/controls';
 import { PhotoFromLink } from './PhotoFromLink';
 import { ZOOM, usePlacement } from './Stage';
@@ -153,7 +154,7 @@ export function ImagePanel({ target, setTarget, onChooseLogo, isDesktop }) {
                 </div>
                 {eventLogo.on && logoAsset && (
                     <div className="flex items-center gap-3 rounded-lg border border-gray-600 bg-gray-900 p-2.5">
-                        <img src={logoAsset.url} alt="" className="h-11 w-22 shrink-0 rounded-md bg-gray-600 object-contain p-1" />
+                        <img src={logoAsset.url} alt="" className={cx('h-11 w-22 shrink-0 rounded-md object-contain p-1', isDarkLogo(eventLogo.logoId) ? 'bg-gray-200' : 'bg-gray-600')} />
                         <div className="min-w-0 flex-1">
                             <div className="truncate font-medium">{eventLogo.name}</div>
                             <div className="text-xs text-gray-400">On all slides</div>

@@ -57,3 +57,21 @@
   font-style: normal;
   font-display: swap;
 }
+
+/* Singing Sans Swash */
+@font-face {
+  font-family: 'Singing Sans Swash';
+  src: url('/fonts/SingingSansSwash.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Singing Sans Alternative */
+@font-face {
+  font-family: 'Singing Sans Alternative';
+  src: url('/fonts/SingingSansAlternative.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}

@@ -1,5 +1,5 @@
 // A post with its pictures in one .json file, to continue later or on another computer.
-import { ASPECT_RATIOS } from '../utils/constants';
+import { ASPECT_RATIOS, FONTS } from '../utils/constants';
 import { DOT_EMOJIS, sanitizePreset } from '../utils/bannerPresets';
 import { DEFAULT_BANNER_STYLE, DEFAULT_TEXT_STYLE, POST_VERSION, assetIds, createPost, createSlide, createTextbox, newId } from '../model/post';
 import { addAsset, getAsset } from './assets';
@@ -47,7 +47,7 @@ const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
 
 const fontStyle = (v, d) => ({
     color: color(v.color, d.color),
-    fontFamily: oneOf(v.fontFamily, ['Helvetica Neue', 'Singing Sans']),
+    fontFamily: oneOf(v.fontFamily, FONTS),
     fontSize: number(v.fontSize, d.fontSize, 1, 400),
     fontWeight: oneOf(v.fontWeight, ['normal', 'bold', '500'], d.fontWeight),
     fontStyle: oneOf(v.fontStyle, ['normal', 'italic']),

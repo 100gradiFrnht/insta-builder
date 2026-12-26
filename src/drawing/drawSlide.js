@@ -15,7 +15,7 @@ const loadImage = (src) => new Promise((resolve, reject) => {
 // Text is measured while drawing, so fonts and logos have to be ready first
 export const drawingReady = Promise.all([
     ...['400 40px "Helvetica Neue"', '500 40px "Helvetica Neue"', '700 40px "Helvetica Neue"', 'italic 400 40px "Helvetica Neue"',
-        'italic 700 40px "Helvetica Neue"', '40px "Singing Sans"', '400 20px "Inter"'].map(font => document.fonts.load(font)),
+        'italic 700 40px "Helvetica Neue"', '40px "Singing Sans"', '40px "Singing Sans Swash"', '40px "Singing Sans Alternative"', '400 20px "Inter"'].map(font => document.fonts.load(font)),
     ...['white', 'black'].flatMap(color => Object.keys(ASPECT_RATIOS).map(async size => logos.set(`${color} ${size}`, await loadImage(logoPath(color, size))))),
 ].map(p => p.catch(err => console.error(err)))); // draw without it rather than not at all
 

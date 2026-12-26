@@ -34,6 +34,8 @@ export const cases = {
     ...forEach(['uppercase', 'lowercase', 'titlecase', 'sentencecase'], 'case', textCase => ({ style: { textCase }, textboxes: [text('sVT confirms The Dates. more news SOON! 🇸🇪 yes')] })),
     ...forEach(['uppercase', 'titlecase'], 'case-long', textCase => ({ style: { textCase }, textboxes: [text(LONG)] })),
     'font-singing-sans': { style: { fontFamily: 'Singing Sans', fontSize: 48 }, textboxes: [text(`${LONG} 🎤`)] },
+    'font-singing-sans-swash': { style: { fontFamily: 'Singing Sans Swash', fontSize: 48 }, textboxes: [text(`${LONG} 🎤`)] },
+    'font-singing-sans-alternative': { style: { fontFamily: 'Singing Sans Alternative', fontSize: 48 }, textboxes: [text(`${LONG} 🎤`)] },
     'font-large-medium': { style: { fontSize: 64, fontWeight: '500', color: '#8ec5ff' }, textboxes: [text(LONG)] },
     'font-bold-italic': { style: { fontWeight: 'bold', fontStyle: 'italic', fontSize: 28 }, textboxes: [text(LONG)] },
     'markdown': { textboxes: [text(`Plain **bold words** and *italic words* and ***both of them*** in one line that wraps **across the edge of the box** nicely.\n**Unclosed and 5 * 3`)] },

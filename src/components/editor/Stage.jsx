@@ -114,23 +114,26 @@ export function Stage({ target, setTarget, safeArea, setSafeArea, compact }) {
         );
     }
     const { active, placement: { zoom } } = placement;
+    // With little room the buttons only show their icons, and then the slider gets shorter
+    const label = (text) => <span className={placement.hasTwoPictures ? '@max-[870px]:sr-only' : '@max-[640px]:sr-only'}>{text}</span>;
+    const roomy = placement.hasTwoPictures && '@max-[600px]:hidden';
     return (
-        <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-5 bg-gray-900 p-6">
+        <main className="@container flex min-w-0 flex-1 flex-col items-center justify-center gap-5 bg-gray-900 p-6">
             <div ref={box} className="flex w-full min-h-0 items-center justify-center" style={{ flex: `0 1 min(100%, calc((100vw - 32.5rem) * ${height / width}))` }}>{picture}</div>
             <div className="flex h-12 shrink-0 items-center gap-4 rounded-xl border border-gray-700 bg-gray-800 px-4 max-w-full" role="toolbar" aria-label="Picture position">
                 {placement.hasTwoPictures && (
-                    <Segmented label="What to move" value={active} onChange={setTarget} className="-ml-2.5 [&>button]:px-6" options={[{ value: 'photo', label: 'Photo' }, { value: 'background', label: 'Background' }]} />
+                    <Segmented label="What to move" value={active} onChange={setTarget} className="-ml-2.5 shrink-0 [&>button]:px-6 @max-[870px]:[&>button]:px-3" options={[{ value: 'photo', label: 'Photo' }, { value: 'background', label: 'Background' }]} />
                 )}
-                <div className={cx('flex items-center gap-4', !placement.asset && 'opacity-40')}>
-                    <ZoomIn className="size-[18px] text-gray-300" aria-hidden />
-                    <Slider hideLabel label="Zoom" min={ZOOM.min} max={ZOOM.max} step={0.01} value={zoom} display={`${Math.round(zoom * 100)}%`} onChange={z => set({ zoom: z })} className="w-40" />
-                    <span className="w-9 text-xs tabular-nums text-gray-200" aria-hidden>{Math.round(zoom * 100)}%</span>
+                <div className={cx('flex min-w-0 items-center gap-4', !placement.asset && 'opacity-40')}>
+                    <ZoomIn className={cx('size-[18px] shrink-0 text-gray-300', roomy)} aria-hidden />
+                    <Slider hideLabel label="Zoom" min={ZOOM.min} max={ZOOM.max} step={0.01} value={zoom} display={`${Math.round(zoom * 100)}%`} onChange={z => set({ zoom: z })} className="w-40 min-w-12 shrink" />
+                    <span className={cx('w-9 shrink-0 text-xs tabular-nums text-gray-200', roomy)} aria-hidden>{Math.round(zoom * 100)}%</span>
                 </div>
-                <div className="flex -mr-2.5">
-                    <Button small variant="ghost" icon={Shrink} disabled={!placement.asset} onClick={placement.fit}>Fit</Button>
-                    <Button small variant="ghost" icon={Expand} disabled={!placement.asset} onClick={placement.fill}>Fill</Button>
-                    <Button small variant="ghost" icon={RotateCw} disabled={!placement.asset} onClick={placement.rotate}>Rotate</Button>
-                    <Button small variant="ghost" icon={Grid3x3} aria-pressed={safeArea} onClick={() => setSafeArea(!safeArea)} className={cx(safeArea && 'bg-blue-600! text-white')}>Safe area</Button>
+                <div className="flex shrink-0 -mr-2.5">
+                    <Button small variant="ghost" title="Fit" icon={Shrink} disabled={!placement.asset} onClick={placement.fit}>{label('Fit')}</Button>
+                    <Button small variant="ghost" title="Fill" icon={Expand} disabled={!placement.asset} onClick={placement.fill}>{label('Fill')}</Button>
+                    <Button small variant="ghost" title="Rotate" icon={RotateCw} disabled={!placement.asset} onClick={placement.rotate}>{label('Rotate')}</Button>
+                    <Button small variant="ghost" title="Safe area" icon={Grid3x3} aria-pressed={safeArea} onClick={() => setSafeArea(!safeArea)} className={cx(safeArea && 'bg-blue-600! text-white')}>{label('Safe area')}</Button>
                 </div>
             </div>
         </main>

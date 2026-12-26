@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Info, TriangleAlert, Upload } from 'lucide-react';
 import { newId } from '../../model/post';
-import { slidePicture } from '../../model/social';
+import { isPhotoOnly, slidePicture } from '../../model/social';
 import { useEditor } from '../../hooks/useEditor';
 import { addAssetFromUrl, usePickPictures } from '../../hooks/useAddPicture';
 import { getAsset } from '../../storage/assets';
@@ -9,7 +9,7 @@ import { MAX_IMAGES_PER_POST } from '../../utils/socialPosts';
 import { Button, cx } from '../ui/controls';
 import { Dialog } from '../ui/Dialog';
 import { useToast } from '../ui/Toast';
-import { SlideThumbnail } from '../editor/SlideCanvas';
+import { PostPicture } from './ThreadPost';
 
 // `thread` is the list of posts as shown, with their numbers
 export function AddPictures({ entry, number, thread, onClose }) {
@@ -21,7 +21,10 @@ export function AddPictures({ entry, number, thread, onClose }) {
     const [busy, setBusy] = useState(false);
     const space = MAX_IMAGES_PER_POST - entry.pictures.length;
 
-    const has = (p) => entry.pictures.some(q => (p.type === 'slide' ? q.slideId === p.slideId : q.assetId === p.assetId));
+    const slideOf = (p) => post.slides.find(s => s.id === p.slideId);
+    const has = (p) => entry.pictures.some(q => (p.type === 'slide' ? q.slideId === p.slideId
+        // The photo of a slide that is here as "Photo only" is the same picture
+        : q.assetId === p.assetId || (q.type === 'slide' && isPhotoOnly(q, slideOf(q)) && slideOf(q).photo.assetId === p.assetId)));
     const slides = post.slides.map((slide, i) => {
         const at = thread.find(t => t.pictures.some(p => p.slideId === slide.id));
         const picture = at?.pictures.find(p => p.slideId === slide.id) ?? slidePicture(slide.id);
@@ -54,7 +57,7 @@ export function AddPictures({ entry, number, thread, onClose }) {
         return (
             <label key={key} className={cx('w-26 space-y-1', added && 'opacity-60')}>
                 <span className={cx('flex h-32 items-center justify-center overflow-hidden rounded-lg border-2 p-[3px]', ticked ? 'border-blue-300' : 'border-gray-600')}>
-                    {slide ? <SlideThumbnail slide={slide} width={post.size === '9:16' ? 68 : 94} hidden={picture.hidden} /> : <img src={src} alt="" className="max-h-full max-w-full rounded object-contain" />}
+                    {slide ? <PostPicture picture={picture} width={post.size === '9:16' && !isPhotoOnly(picture, slide) ? 68 : 94} /> : <img src={src} alt="" className="max-h-full max-w-full rounded object-contain" />}
                 </span>
                 <span className="flex items-center gap-1.5 min-h-8"><input type="checkbox" checked={ticked} disabled={added || (!ticked && chosen.length >= space)} onChange={() => toggle(key)} className="size-5 accent-blue-600" /><span className="font-medium">{name}</span></span>
                 <span className="block text-xs text-gray-400">{added ? 'Already added' : on ? `Now on post ${on}` : hint}</span>

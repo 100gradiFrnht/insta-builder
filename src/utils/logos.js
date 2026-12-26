@@ -1,16 +1,11 @@
-// Event logos: the built-in one, reading files people add, and guessing names, groups and flags
+// Event logos: reading files people add, and guessing names, groups and flags
 import { WORKER_URL } from '../config';
 import { DEFAULT_BANNER_PRESETS } from './bannerPresets';
+import { BUILT_IN } from './builtInLogos';
 
 export const NATIONAL_FINALS = 'National finals';
 export const LOGO_GROUPS = ['Eurovision', NATIONAL_FINALS, 'Other'];
 
-const BUILT_IN = 'built-in:';
-// Shown until the team saves its own list
-export const DEFAULT_LOGOS = [{
-    id: 'eurovision-2027', name: 'Eurovision 2027', group: 'Eurovision', flag: '', scale: 1,
-    file: { id: `${BUILT_IN}eurovision-2027.png`, name: 'ESC_2027_Burgas_White.svg', addedAt: '2026-12-26' },
-}];
 export const logoUrl = ({ file }) => (file.id.startsWith(BUILT_IN) ? `${import.meta.env.BASE_URL}logos/${file.id.slice(BUILT_IN.length)}` : `${WORKER_URL}/logos/files/${file.id}`);
 
 export const COUNTRIES = DEFAULT_BANNER_PRESETS

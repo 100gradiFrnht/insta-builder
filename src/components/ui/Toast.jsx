@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 const ToastContext = createContext(null);
 export const useToast = () => useContext(ToastContext);
 
-// Short messages at the bottom, one at a time: show(text, { icon, action: { label, onClick }, long })
+// Short messages at the bottom, one at a time. On a computer they are centred on the slide, which is 7.75rem left of
+// the middle because the settings are wider than the row of slides. show(text, { icon, action: { label, onClick }, long })
 export function ToastProvider({ children }) {
     const [toast, setToast] = useState(null);
     const ref = useRef(null);
@@ -29,7 +30,7 @@ export function ToastProvider({ children }) {
     return (
         <ToastContext.Provider value={value}>
             {children}
-            <div ref={ref} popover="manual" className="fixed left-1/2 -translate-x-1/2 bottom-20 max-lg:bottom-22 max-lg:w-[calc(100vw-2rem)] overflow-visible border-0 bg-transparent p-0">
+            <div ref={ref} popover="manual" className="fixed left-1/2 lg:left-[calc(50%-7.75rem)] -translate-x-1/2 bottom-20 max-lg:bottom-22 max-lg:w-[calc(100vw-2rem)] overflow-visible border-0 bg-transparent p-0">
                 <div role="status" aria-live="polite">
                     {toast && (
                         <div className="flex min-h-12 min-w-75 items-center gap-3 rounded-lg bg-gray-200 py-1.5 pl-4 pr-1.5 text-gray-900 shadow-lg max-lg:min-w-0">

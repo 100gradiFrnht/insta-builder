@@ -38,6 +38,12 @@
     color: var(--color-gray-400);
     opacity: 1;
   }
+
+  /* In this layer, so a popover can still set its own position */
+  [popover] {
+    inset: auto;
+    margin: 0;
+  }
 }
 
 /* A slider whose left part is filled; --fill is set by components/ui/Slider */
@@ -76,9 +82,4 @@
 
 dialog::backdrop {
   background: rgb(3 7 18 / 0.7);
-}
-
-[popover] {
-  inset: auto;
-  margin: 0;
 }

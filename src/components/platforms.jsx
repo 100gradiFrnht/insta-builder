@@ -18,9 +18,9 @@ const InstagramIcon = (props) => (
 );
 
 export const PLATFORMS = [
-    { id: 'twitter', label: 'X', Icon: XIcon },
-    { id: 'bluesky', label: 'Bluesky', Icon: BlueskyIcon },
-    { id: 'instagram', label: 'Instagram', Icon: InstagramIcon },
+    { id: 'twitter', label: 'X', Icon: XIcon, activeClass: 'bg-black text-white border-gray-400' },
+    { id: 'bluesky', label: 'Bluesky', Icon: BlueskyIcon, activeClass: 'bg-[#1185fe] text-white border-[#1185fe]' },
+    { id: 'instagram', label: 'Instagram', Icon: InstagramIcon, activeClass: 'bg-gradient-to-br from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white border-[#dd2a7b]' },
 ];
 export const platformLabel = (id) => PLATFORMS.find(p => p.id === id)?.label ?? id;
 // "X, Bluesky and Instagram"
@@ -31,4 +31,23 @@ export const platformNames = (ids) => {
 export function PlatformIcon({ id, ...props }) {
     const { Icon } = PLATFORMS.find(p => p.id === id);
     return <Icon {...props} />;
+}
+
+// One button per platform, in its own colours when it is on
+export function PlatformToggles({ selected, onToggle }) {
+    return (
+        <div className="flex gap-1.5" role="group" aria-label="Platforms to post to">
+            {PLATFORMS.map(({ id, label, Icon, activeClass }) => {
+                const on = selected.includes(id);
+                return (
+                    <button
+                        key={id} type="button" aria-pressed={on} aria-label={label} title={`${on ? 'Posting to' : 'Not posting to'} ${label}`} onClick={() => onToggle(id)}
+                        className={`flex size-10 max-lg:size-11 items-center justify-center rounded-lg border ${on ? activeClass : 'bg-gray-800 text-gray-400 border-gray-600 opacity-60 hover:opacity-100'}`}
+                    >
+                        <Icon className="size-5" />
+                    </button>
+                );
+            })}
+        </div>
+    );
 }

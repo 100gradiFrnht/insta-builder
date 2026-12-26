@@ -18,16 +18,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # Two versions are live: the old one at /insta-builder/, the new one (this branch) at /insta-builder/new/.
+      # To give the new one the main address: remove the old one's steps and build with just `npm run build`.
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 878bae2a9c3131b4a1e21375b9fe7815719ebf54 # the last commit of the old version
+          path: old-version
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
+      - run: npm ci && npm run build
+        working-directory: old-version
       - run: npm ci
-      - run: npm run build
+      - run: npm run build -- --base=/insta-builder/new/ --outDir old-version/dist/new
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: old-version/dist
 
   deploy:
     needs: build

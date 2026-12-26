@@ -2,12 +2,16 @@ import { describe, expect, test } from 'vitest';
 import { createHistory, historyReducer } from '../../src/model/history';
 import { createPost, createSlide, createTextbox, isUntouched } from '../../src/model/post';
 import { postReducer } from '../../src/model/reducer';
-import { instagramCaption, postsToSend, threadPosts } from '../../src/model/social';
+import { instagramCaption, isPhotoOnly, postsToSend, threadPosts } from '../../src/model/social';
 
 const preset = (id, emoji) => ({ id, name: id, emoji, dots: ['🔵', '🟡'] });
 const slide = (texts, more = {}) => {
     const s = createSlide({ textboxes: texts.map(t => createTextbox(t)), ...more });
     return more.emojiOf ? { ...s, banner: { ...s.banner, preset: preset('x', more.emojiOf) } } : s;
+};
+const photoSlide = (...args) => {
+    const s = slide(...args);
+    return { ...s, photo: { ...s.photo, assetId: 'photo' } };
 };
 const post = (...slides) => createPost({ slides });
 const run = (start, ...actions) => actions.reduce(postReducer, start);
@@ -15,8 +19,8 @@ const texts = (p) => threadPosts(p).map(x => x.text);
 const onSlides = (p) => threadPosts(p).map(x => x.pictures.map(pic => p.slides.findIndex(s => s.id === pic.slideId) + 1));
 
 describe('thread', () => {
-    test('one post per textbox with the slide emoji, one hashtag, and each slide on its first post', () => {
-        const p = post(slide(['Eurovision *news*', 'More Eurovision'], { emojiOf: '🇸🇪' }), slide(['Third'], { emoji: '🎤' }));
+    test('one post per textbox with the slide emoji, one hashtag, and each photo on the first post of its slide', () => {
+        const p = post(photoSlide(['Eurovision *news*', 'More Eurovision'], { emojiOf: '🇸🇪' }), photoSlide(['Third'], { emoji: '🎤' }));
         expect(texts(p)).toEqual(['🇸🇪 #Eurovision news', '🇸🇪 More Eurovision', '🎤 Third']);
         expect(onSlides(p)).toEqual([[1], [], [2]]);
     });
@@ -78,7 +82,17 @@ describe('edited texts', () => {
 });
 
 describe('pictures', () => {
-    const p = post(slide(['A1', 'A2']), slide(['B']), slide(['C']));
+    const p = post(photoSlide(['A1', 'A2']), photoSlide(['B']), photoSlide(['C']));
+    test('are the photo only by default, and a slide without a photo has none', () => {
+        const mixed = post(photoSlide(['A']), slide(['B']));
+        const [a, b] = threadPosts(mixed);
+        expect(a.pictures).toMatchObject([{ type: 'slide', photoOnly: true }]);
+        expect(isPhotoOnly(a.pictures[0], mixed.slides[0])).toBe(true);
+        expect(b.pictures).toEqual([]);
+        // Someone can still add that slide; it is then drawn as a full slide
+        const added = threadPosts(run(mixed, { type: 'useAllSlides', key: b.key }))[1].pictures.find(x => x.slideId === mixed.slides[1].id);
+        expect(isPhotoOnly(added, mixed.slides[1])).toBe(false);
+    });
     const [a1, a2, b] = threadPosts(p).map(x => x.key);
     test('a slide moved to another post leaves its own', () => {
         const moved = run(p, { type: 'setPictures', key: a1, pictures: [...threadPosts(p)[0].pictures, ...threadPosts(p)[2].pictures] });
@@ -88,7 +102,7 @@ describe('pictures', () => {
     });
     test('"Use all slides" adds the slides in order until the post is full', () => {
         expect(onSlides(run(p, { type: 'useAllSlides', key: a1 }))).toEqual([[1, 2, 3], [], [], []]);
-        const six = post(...Array.from({ length: 6 }, (_, i) => slide([`${i}`])));
+        const six = post(...Array.from({ length: 6 }, (_, i) => photoSlide([`${i}`])));
         expect(onSlides(run(six, { type: 'useAllSlides', key: threadPosts(six)[2].key }))).toEqual([[], [], [3, 1, 2, 4], [], [5], [6]]);
     });
     test('reordering slides keeps pictures and removed posts with their text', () => {
@@ -122,13 +136,13 @@ describe('slides and styles', () => {
     });
     test('added project slides keep the size and logo of the open post, also when the same file is added twice', () => {
         const mine = createPost({ size: '1:1' });
-        const theirs = run(post(slide(['X'])), { type: 'setSize', size: '9:16' });
+        const theirs = run(post(photoSlide(['X'])), { type: 'setSize', size: '9:16' });
         const withEdit = run(theirs, { type: 'editPostText', key: theirs.slides[0].textboxes[0].id, text: 'Edited' });
         const both = run(mine, { type: 'appendPost', post: withEdit }, { type: 'appendPost', post: withEdit });
         expect(both.size).toBe('1:1');
         expect(texts(both).slice(1)).toEqual(['Edited', 'Edited']);
         expect(new Set(both.slides.map(s => s.id)).size).toBe(3);
-        expect(onSlides(both)).toEqual([[1], [2], [3]]);
+        expect(onSlides(both)).toEqual([[], [2], [3]]);
     });
 });
 

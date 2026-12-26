@@ -1,13 +1,14 @@
 // Choosing, adding and managing event logos
-import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, FileImage, FileUp, ImageIcon, Plus, SlidersHorizontal, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, FileImage, FileUp, Plus, SlidersHorizontal, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { newId } from '../../model/post';
 import { useEditor } from '../../hooks/useEditor';
 import { useTeamLogos } from '../../hooks/useTeamLogos';
 import { addAsset, getAsset } from '../../storage/assets';
 import { savedPassword, uploadLogoFile } from '../../utils/bufferClient';
 import { COUNTRIES, LOGO_GROUPS, NATIONAL_FINALS, countryName, guessFlag, guessGroup, guessName, logoUrl, readLogoFile } from '../../utils/logos';
-import { Button, Field, IconButton, Slider, TextField, cx, fieldClass, useIsDesktop } from '../ui/controls';
+import { BUILT_IN_GROUPS, BUILT_IN_LOGOS, COUNTRY_GROUPS, HEARTS, inColor } from '../../utils/builtInLogos';
+import { Button, Field, IconButton, Segmented, Slider, TextField, cx, fieldClass, useIsDesktop } from '../ui/controls';
 import { Confirm, Dialog } from '../ui/Dialog';
 import { Menu, Popover } from '../ui/Menu';
 import { useToast } from '../ui/Toast';
@@ -27,15 +28,15 @@ const matches = (logo, query) => {
     const q = query.trim().toLowerCase();
     return !q || [logo.name, logo.group, countryName(logo.flag)].some(v => v.toLowerCase().includes(q));
 };
-// The usual groups first, then the team's own, then "Other"
+// The usual groups first, then the team's own and "Other", then the rest of the built-in logos
 const groupsOf = (logos) => {
-    const own = [...new Set(logos.map(l => l.group))].filter(g => !LOGO_GROUPS.includes(g)).sort();
-    return ['Eurovision', NATIONAL_FINALS, ...own, 'Other'].filter(g => logos.some(l => l.group === g)).map(g => [g, logos.filter(l => l.group === g)]);
+    const own = [...new Set(logos.map(l => l.group))].filter(g => ![...LOGO_GROUPS, ...BUILT_IN_GROUPS].includes(g)).sort();
+    return ['Eurovision', NATIONAL_FINALS, ...own, 'Other', ...BUILT_IN_GROUPS].filter(g => logos.some(l => l.group === g)).map(g => [g, logos.filter(l => l.group === g)]);
 };
 const allGroups = (logos) => [...new Set([...LOGO_GROUPS, ...logos.map(l => l.group)])];
 
-function LogoImage({ src, className }) {
-    return <span className={cx('flex items-center justify-center rounded-md bg-gray-600 p-1.5 overflow-hidden', className)}><img src={src} alt="" className="max-h-full max-w-full object-contain" /></span>;
+function LogoImage({ src, dark, className }) {
+    return <span className={cx('flex items-center justify-center rounded-md p-1.5 overflow-hidden', dark ? 'bg-gray-200' : 'bg-gray-600', className)}><img src={src} alt="" loading="lazy" className="max-h-full max-w-full object-contain" /></span>;
 }
 
 function FlagPicker({ value, onChange, className }) {
@@ -74,59 +75,61 @@ function LogoPreview({ src, scale }) {
 }
 
 function Choose({ logos, selected, setSelected, onUse, onAdd, onManage, onClose, busy }) {
-    const { post } = useEditor();
+    const { post, slide } = useEditor();
     const isDesktop = useIsDesktop();
     const [query, setQuery] = useState('');
+    const chosen = logos.find(l => l.id === selected);
+    const [pickedColor, setPickedColor] = useState(null);
+    const color = pickedColor ?? chosen?.color ?? (slide.logo === 'black' ? 'blue' : 'white');
+    const changeColor = (next) => {
+        setPickedColor(next);
+        if (chosen?.color) setSelected(inColor(chosen, next)?.id ?? null);
+    };
     // The post keeps its own copy, also of a logo that isn't in the list (any more)
     const own = post.eventLogo.assetId && !logos.some(l => l.id === post.eventLogo.logoId) ? { id: 'own', name: post.eventLogo.name || 'Logo of this post', group: 'In this post', asset: getAsset(post.eventLogo.assetId) } : null;
-    const shown = logos.filter(l => matches(l, query));
-    if (!logos.length && !own) {
-        return (
-            <Dialog title="Choose an event logo" onClose={onClose}>
-                <div className="flex flex-col items-center gap-3 py-4 text-center">
-                    <ImageIcon className="size-7 text-gray-300" aria-hidden /><h3 className="font-semibold">No logos yet</h3><p className="text-gray-200">Add one and the whole team can use it</p>
-                    <Button variant="primary" icon={Plus} onClick={onManage}>Add logos</Button>
-                </div>
-            </Dialog>
-        );
-    }
+    const shown = logos.filter(l => (!l.color || l.color === color) && matches(l, query));
     const card = (logo) => (
         <button key={logo.id} type="button" aria-pressed={selected === logo.id} onClick={() => setSelected(logo.id)} className={cx('flex flex-col items-center gap-2 rounded-lg border-2 bg-gray-900 px-2.5 pt-4 pb-3 hover:bg-gray-950', selected === logo.id ? 'border-blue-300' : 'border-gray-600')}>
-            <LogoImage src={logo.asset?.url ?? logoUrl(logo)} className="h-13 w-full bg-gray-700" />
+            <LogoImage src={logo.asset?.url ?? logoUrl(logo)} dark={logo.color === 'blue'} className="h-13 w-full" />
             <span className="max-w-full truncate text-xs font-medium">{logo.name}</span>
         </button>
     );
     const grid = 'grid grid-cols-4 max-lg:grid-cols-2 gap-3';
     const addTile = <button type="button" onClick={onAdd} className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-500 font-medium text-blue-300 hover:bg-gray-700"><Upload className="size-5" aria-hidden />Add logo</button>;
     const groups = groupsOf(shown);
+    const addTo = ['Other', 'Eurovision'].find(name => groups.some(([g]) => g === name)); // where the tile for adding goes
     return (
         <Dialog
             title="Choose an event logo" subtitle={isDesktop ? 'Goes in the top right corner, exactly as it is' : 'Top right corner'} width={644} mobile="full" onClose={onClose}
+            footerStart={isDesktop && chosen && <span className="flex min-w-0 items-center gap-3"><LogoImage src={logoUrl(chosen)} dark={chosen.color === 'blue'} className="h-10 w-20 shrink-0" /><span className="max-w-64 truncate font-medium">{chosen.name}</span></span>}
             actions={isDesktop ? <Button icon={SlidersHorizontal} onClick={onManage}>Manage logos</Button> : <IconButton label="Manage logos" icon={SlidersHorizontal} variant="ghost" onClick={onManage} />}
             footer={<>{isDesktop ? <Button onClick={onClose}>Cancel</Button> : <Button icon={Plus} onClick={onAdd}>Add logo</Button>}<Button variant="primary" disabled={!selected || busy} onClick={onUse}>{busy ? 'Adding…' : 'Use this logo'}</Button></>}
         >
             <div className="space-y-4">
-                <SearchField label="Search logos" value={query} onChange={setQuery} />
+                <div className="flex max-lg:flex-col gap-3">
+                    <SearchField label="Search logos" value={query} onChange={setQuery} />
+                    <Segmented label="Colour of the official logos" value={color} onChange={changeColor} options={[{ value: 'white', label: 'White' }, { value: 'blue', label: 'Dark blue' }]} className="lg:w-52 shrink-0" />
+                </div>
                 {own && !query && <section><h3 className="mb-2 font-semibold">In this post</h3><div className={grid}>{card(own)}</div></section>}
                 {groups.map(([group, list]) => {
-                    if (group !== NATIONAL_FINALS) return <section key={group}><h3 className="mb-2 font-semibold">{group}</h3><div className={grid}>{list.map(card)}{group === 'Other' && isDesktop && addTile}</div></section>;
-                    const chosen = list.find(l => l.id === selected);
+                    if (group !== NATIONAL_FINALS && !COUNTRY_GROUPS.includes(group)) return <section key={group}><h3 className="mb-2 font-semibold">{group}</h3><div className={grid}>{list.map(card)}{group === addTo && isDesktop && addTile}</div></section>;
+                    const chosenHere = list.find(l => l.id === selected);
                     const byFlag = [...new Set(list.map(l => l.flag))].map(flag => [flag, list.filter(l => l.flag === flag)]);
-                    const flagClass = (on) => cx('size-11 rounded-lg border text-xl hover:bg-gray-600', on ? 'border-blue-300 bg-gray-900' : 'border-transparent bg-gray-700');
+                    const flagClass = (on, light) => cx('size-11 rounded-lg text-xl', on ? 'border-2 border-blue-300' : 'border border-transparent', light ? 'bg-gray-200 hover:bg-gray-300' : cx('hover:bg-gray-600', on ? 'bg-gray-900' : 'bg-gray-700'));
                     return (
                         <section key={group}>
-                            <h3 className="mb-2 font-semibold">{group}{chosen && <span className="ml-2 text-xs font-normal text-blue-300">{chosen.name}</span>}</h3>
+                            <h3 className="mb-2 font-semibold">{group}{chosenHere && <span className="ml-2 text-xs font-normal text-blue-300">{chosenHere.name}</span>}</h3>
                             <div className="flex flex-wrap gap-2">
                                 {byFlag.map(([flag, options]) => {
                                     const on = options.some(l => l.id === selected);
-                                    if (options.length === 1) return <button key={flag} type="button" aria-pressed={on} aria-label={`${options[0].name}, ${countryName(flag)}`} title={options[0].name} onClick={() => setSelected(options[0].id)} className={flagClass(on)}>{flag}</button>;
+                                    if (options.length === 1) return <button key={flag} type="button" aria-pressed={on} aria-label={options[0].color ? options[0].name : `${options[0].name}, ${countryName(flag)}`} title={options[0].name} onClick={() => setSelected(options[0].id)} className={flagClass(on, options[0].color === 'blue' && group === HEARTS)}>{group === HEARTS ? <img src={logoUrl(options[0])} alt="" loading="lazy" className="mx-auto h-8" /> : flag}</button>;
                                     return <Menu key={flag} width={240} items={options.map(l => ({ label: l.name, checked: l.id === selected, onSelect: () => setSelected(l.id) }))} trigger={props => <button type="button" aria-label={`${countryName(flag)}: ${options.length} logos`} title={options.map(l => l.name).join(', ')} className={flagClass(on)} {...props}>{flag}</button>} />;
                                 })}
                             </div>
                         </section>
                     );
                 })}
-                {isDesktop && !groups.some(([g]) => g === 'Other') && <div className={grid}>{addTile}</div>}
+                {isDesktop && !addTo && <div className={grid}>{addTile}</div>}
                 {!shown.length && <p className="text-gray-300">No logos match “{query}”.</p>}
             </div>
         </Dialog>
@@ -308,7 +311,7 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
                         </ul>
                     </section>
                 ))}
-                {!logos.length && <p className="p-2 text-gray-300">No logos yet. Add one and the whole team can use it.</p>}
+                {!logos.length && <p className="p-2 text-gray-300">The team hasn’t added any logos yet. The official Eurovision logos are always there and don’t need managing.</p>}
             </div>
         </div>
     );
@@ -368,8 +371,9 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
 }
 
 export function LogoDialogs({ onClose }) {
-    const { post, dispatch } = useEditor();
+    const { post, slide, dispatch } = useEditor();
     const { logos, status, update, retry } = useTeamLogos();
+    const all = useMemo(() => [...BUILT_IN_LOGOS, ...(logos ?? [])], [logos]);
     const toast = useToast();
     const [view, setView] = useState('choose');
     const [selected, setSelected] = useState(null);
@@ -378,8 +382,8 @@ export function LogoDialogs({ onClose }) {
     const allowed = useRef(!!savedPassword());
 
     useEffect(() => {
-        if (logos && selected === null) setSelected(logos.some(l => l.id === post.eventLogo.logoId) ? post.eventLogo.logoId : post.eventLogo.assetId ? 'own' : logos[0]?.id ?? null);
-    }, [logos, selected, post.eventLogo]);
+        if (logos && selected === null) setSelected(all.some(l => l.id === post.eventLogo.logoId) ? post.eventLogo.logoId : post.eventLogo.assetId ? 'own' : inColor(all[0], slide.logo === 'black' ? 'blue' : 'white').id);
+    }, [logos, all, selected, post.eventLogo, slide.logo]);
     // The remembered password no longer works: ask again, then save what is waiting
     useEffect(() => { if (status === 'password') { allowed.current = false; setAsking({ run: retry }); } }, [status, retry]);
 
@@ -423,7 +427,7 @@ export function LogoDialogs({ onClose }) {
     if (!logos) return <Dialog title="Choose an event logo" onClose={onClose}><p role="status" className="text-gray-300">Loading logos…</p></Dialog>;
     return (
         <>
-            {view === 'choose' && <Choose logos={logos} selected={selected} setSelected={setSelected} busy={busy} onUse={() => useLogo(logos.find(l => l.id === selected))} onAdd={() => setView('add')} onManage={() => setView('manage')} onClose={onClose} />}
+            {view === 'choose' && <Choose logos={all} selected={selected} setSelected={setSelected} busy={busy} onUse={() => useLogo(all.find(l => l.id === selected))} onAdd={() => setView('add')} onManage={() => setView('manage')} onClose={onClose} />}
             {view === 'add' && (
                 <AddOne
                     groups={allGroups(logos)} onClose={() => setView('choose')}

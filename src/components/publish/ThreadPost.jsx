@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, Copy, Ellipsis, ImagePlus, Images, Info, Pencil, RefreshCw, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
 import { useEditor } from '../../hooks/useEditor';
 import { slideEmoji } from '../../model/post';
+import { isPhotoOnly } from '../../model/social';
 import { LIMITS, MAX_IMAGES_PER_POST, countBluesky, countX, stripMarkdown } from '../../utils/socialPosts';
 import { getAsset } from '../../storage/assets';
 import { Button, Checkbox, IconButton, Segmented, cx, fieldClass } from '../ui/controls';
@@ -13,7 +14,7 @@ import { SlideThumbnail } from '../editor/SlideCanvas';
 export function PostPicture({ picture, width }) {
     const { post } = useEditor();
     const slide = post.slides.find(s => s.id === picture.slideId);
-    const asset = getAsset(picture.type === 'asset' ? picture.assetId : picture.photoOnly ? slide.photo.assetId : null);
+    const asset = getAsset(picture.type === 'asset' ? picture.assetId : isPhotoOnly(picture, slide) ? slide.photo.assetId : null);
     if (asset) return <img src={asset.url} alt="" style={{ width }} className="max-h-25 rounded object-contain" />;
     return <SlideThumbnail slide={slide} width={width} hidden={picture.hidden} />;
 }
@@ -75,20 +76,21 @@ function PictureOptions({ picture, onChange, onRemove }) {
     const slide = picture.type === 'slide' && post.slides.find(s => s.id === picture.slideId);
     const remove = <IconButton small label="Remove this picture from the post" icon={Trash2} variant="dangerOutline" onClick={onRemove} />;
     if (!slide) return <div className="flex items-center justify-between gap-3 rounded-lg bg-gray-800 p-3"><span className="truncate">{getAsset(picture.assetId)?.name}</span>{remove}</div>;
+    const photoOnly = isPhotoOnly(picture, slide);
     const boxes = slide.textboxes.map((t, i) => ({ ...t, name: `Textbox ${i + 1}` }));
     const hidden = boxes.filter(t => picture.hidden.includes(t.id));
     const names = hidden.length > 1 ? `${hidden.slice(0, -1).map(t => t.name).join(', ')} and ${hidden.at(-1).name}` : hidden[0]?.name;
     return (
         <div className="space-y-1 rounded-lg bg-gray-800 p-3">
             <div className="flex gap-2">
-                <Segmented label="Picture" className="flex-1" value={picture.photoOnly} disabled={!slide.photo.assetId} onChange={photoOnly => onChange({ photoOnly })} options={[{ value: false, label: 'Full slide' }, { value: true, label: 'Photo only' }]} />
+                <Segmented label="Picture" className="flex-1" value={photoOnly} disabled={!slide.photo.assetId} onChange={next => onChange({ photoOnly: next })} options={[{ value: false, label: 'Full slide' }, { value: true, label: 'Photo only' }]} />
                 {remove}
             </div>
-            {!picture.photoOnly && boxes.map(t => (
+            {!photoOnly && boxes.map(t => (
                 <Checkbox key={t.id} label={t.name} hint={stripMarkdown(t.text)} checked={!picture.hidden.includes(t.id)} onChange={on => onChange({ hidden: on ? picture.hidden.filter(h => h !== t.id) : [...picture.hidden, t.id] })} />
             ))}
             <p className="text-xs text-gray-400">
-                {picture.photoOnly ? 'The original photo, without text or logos. Instagram still shows the slide.'
+                {photoOnly ? 'The original photo, without text or logos. Instagram still shows the slide.'
                     : hidden.length ? `${names} ${hidden.length > 1 ? 'are' : 'is'} hidden on this picture. Instagram still shows ${hidden.length > 1 ? 'them' : 'it'}.` : 'Untick text you don’t want on this picture.'}
             </p>
         </div>
