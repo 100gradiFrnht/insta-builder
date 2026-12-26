@@ -10,8 +10,8 @@ export const FAKE_PASSWORD = 'test';
 const PREFIX = '/__fake-worker';
 const SERVICES = ['twitter', 'bluesky', 'instagram'];
 // ok: accepted, then sent · rejected: Buffer refuses the post · disconnected: no such channel in Buffer ·
-// publish-error: Buffer accepts the post, then fails to publish it
-export const BEHAVIOURS = ['ok', 'rejected', 'disconnected', 'publish-error'];
+// publish-error: Buffer accepts the post, then fails to publish it · image-late: Buffer cannot read the picture at first
+export const BEHAVIOURS = ['ok', 'rejected', 'disconnected', 'publish-error', 'image-late'];
 
 // Cloudflare has this on crypto.subtle; Node does not
 crypto.subtle.timingSafeEqual ??= (a, b) => timingSafeEqual(new Uint8Array(a), new Uint8Array(b));
@@ -34,16 +34,19 @@ const memoryKV = () => {
     return {
         get: async (key, type) => read(key, type),
         getWithMetadata: async (key, type) => ({ value: read(key, type), metadata: entries.get(key)?.metadata ?? null }),
-        put: async (key, value, { metadata } = {}) => { entries.set(key, { value, metadata }); },
+        put: async (key, value, { metadata, expirationTtl } = {}) => { entries.set(key, { value, metadata, expirationTtl }); },
+        list: async ({ prefix, limit }) => ({ keys: [...entries.keys()].filter(k => k.startsWith(prefix)).sort().slice(0, limit).map(name => ({ name })) }),
+        entries,
     };
 };
 
 // `images`: 'live' downloads pictures for ?url= from the internet; 'offline' always answers with a test picture
 export function createFakeWorker({ images = 'live' } = {}) {
-    let env, behaviour, posts;
+    let env, behaviour, posts, imageErrors;
 
     const reset = () => {
-        env = { PRESETS: memoryKV(), MEDIA: memoryKV(), POST_PASSWORD: FAKE_PASSWORD, BUFFER_API_KEY: 'fake' };
+        env = { PRESETS: memoryKV(), MEDIA: memoryKV(), POST_PASSWORD: FAKE_PASSWORD, BUFFER_API_KEY: 'fake', RETRY_SECOND_MS: 5 };
+        imageErrors = 0;
         behaviour = Object.fromEntries(SERVICES.map(s => [s, 'ok']));
         posts = [];
     };
@@ -54,6 +57,9 @@ export function createFakeWorker({ images = 'live' } = {}) {
             const { input } = variables;
             if (behaviour[input.channelId] === 'rejected') {
                 return { createPost: { __typename: 'InvalidInputError', message: 'Invalid post: rejected by the fake Buffer' } };
+            }
+            if (behaviour[input.channelId] === 'image-late' && imageErrors++ < 2) {
+                return { createPost: { __typename: 'InvalidInputError', message: 'Invalid post: Image could not be read from its URL.' } };
             }
             const post = { id: `fake-${posts.length + 1}`, input, checks: 0 };
             posts.push(post);
@@ -99,6 +105,7 @@ export function createFakeWorker({ images = 'live' } = {}) {
 
     const instance = {
         outgoingFetch, reset, setBehaviour,
+        get env() { return env; },
         get posts() { return posts.map(p => p.input); },
         fetch: (request) => activeWorker.run(instance, () => worker.fetch(request, env)),
     };

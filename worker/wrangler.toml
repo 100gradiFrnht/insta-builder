@@ -2,12 +2,13 @@ name = "escdiscord-cors-proxy"
 main = "cors-proxy.js"
 compatibility_date = "2024-09-01"
 
-# Shared banner presets
+# Shared banner presets and the list of event logos
 [[kv_namespaces]]
 binding = "PRESETS"
 id = "0901a482de974098a05afdec8cef271f"
 
-# Images hosted for Buffer (expire after 30 days) and per-send records that prevent double posting
+# Images hosted for Buffer, records that prevent double posting and the publishing log (all expire), and the team's
+# event logo files (never expire)
 [[kv_namespaces]]
 binding = "MEDIA"
 id = "51b98267ff4249a7935f90714bb7f81a"

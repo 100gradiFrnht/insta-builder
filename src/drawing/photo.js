@@ -1,9 +1,10 @@
-export function drawPhoto(ctx, dimensions, slide) {
-    const { baseImage, imageScale, imagePosition, imageRotation } = slide;
-    if (!baseImage) return;
+export function drawPhoto(ctx, dimensions, slide, { image }) {
+    const { assetId, zoom, x, y, rotation } = slide.photo;
+    const photo = image(assetId);
+    if (!photo) return;
 
     // Calculate image dimensions to fill canvas
-    const imgAspect = baseImage.width / baseImage.height;
+    const imgAspect = photo.width / photo.height;
     const canvasAspect = dimensions.width / dimensions.height;
 
     let drawWidth = dimensions.width;
@@ -24,27 +25,24 @@ export function drawPhoto(ctx, dimensions, slide) {
     const centerX = dimensions.width / 2;
     const centerY = dimensions.height / 2;
 
-    const imgX = imagePosition.x;
-    const imgY = imagePosition.y;
-
     // Move to center + offset
-    ctx.translate(centerX + imgX, centerY + imgY);
+    ctx.translate(centerX + x, centerY + y);
 
     // Apply rotation around the center
-    ctx.rotate((imageRotation * Math.PI) / 180);
+    ctx.rotate((rotation * Math.PI) / 180);
 
     // Apply zoom
-    ctx.scale(imageScale, imageScale);
+    ctx.scale(zoom, zoom);
 
     // Draw image centered at origin (which is now at centerX + offset)
-    ctx.drawImage(baseImage, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+    ctx.drawImage(photo, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
 
     ctx.restore();
 }
 
 // The photo credit, turned sideways along the left edge
-export function drawPhotoCredit(ctx, dimensions, { photoCredit }) {
-    if (!photoCredit.trim()) return;
+export function drawPhotoCredit(ctx, dimensions, { photo: { credit } }) {
+    if (!credit.trim()) return;
     ctx.save();
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = '#ffffff';
@@ -53,6 +51,6 @@ export function drawPhotoCredit(ctx, dimensions, { photoCredit }) {
     ctx.textBaseline = 'middle';
     ctx.translate(15, dimensions.height / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText(photoCredit, 0, 0);
+    ctx.fillText(credit, 0, 0);
     ctx.restore();
 }

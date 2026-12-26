@@ -1,4 +1,4 @@
-// Loads a case from cases.js into the editor and returns the drawn slide as a PNG.
+// Loads a case from cases.js into the app and returns the drawn slide as a PNG.
 //
 // Cases use canvas units and their own field names, so they stay the same when the app's code changes. Only this
 // file knows how the app stores things today; when that changes, change this file and keep the pictures.
@@ -9,84 +9,41 @@ const dataUrl = (name) => `data:image/png;base64,${readFileSync(fixture(name)).t
 
 export async function openEditor(page) {
     await page.goto('./');
-    await page.waitForFunction(() => window.__editorTest?.ready);
+    await page.waitForFunction(() => window.__editorTest?.post);
+    await page.evaluate(() => window.__editorTest.drawingReady);
 }
 
+// Turns a case into a post, opens it in the editor and draws its slide
 export async function drawCase(page, testCase) {
-    const photos = Object.fromEntries([testCase.photo?.file, testCase.background?.file].filter(Boolean).map(f => [f, dataUrl(f)]));
-    const png = await page.evaluate(async ({ testCase: c, photos }) => {
-        const editor = () => window.__editorTest;
-        // Lets React and the layout measurements finish
-        const settle = async () => {
-            for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
-        };
-        const images = {};
-        for (const [name, src] of Object.entries(photos)) {
-            images[name] = new Image();
-            images[name].src = src;
-            await images[name].decode();
-        }
+    const files = [testCase.photo?.file, testCase.background?.file, testCase.eventLogo?.file].filter(Boolean);
+    const png = await page.evaluate(async ({ testCase: c, pictures }) => {
+        const { addAsset, createPost, createSlide, createTextbox, drawSlide, open, defaultPresets, presetDots } = window.__editorTest;
+        const ids = {};
+        for (const [name, src] of Object.entries(pictures)) ids[name] = (await addAsset(await (await fetch(src)).blob(), name)).id;
+        const place = (p) => ({ zoom: p?.zoom ?? 1, x: p?.x ?? 0, y: p?.y ?? 0, rotation: p?.rotation ?? 0 });
+        const style = ({ textAlign, justify, ...rest } = {}) => ({ ...rest, ...((textAlign || justify) && { align: justify ? 'justify' : textAlign }) });
 
-        const slide = editor().defaultSlide();
-        const [baseBox] = slide.textElements;
-        // Cases list textboxes from top to bottom; the app stacks them from the bottom
-        slide.textElements = (c.textboxes ?? [{}]).map(({ style, ...box }, i) => ({
-            ...baseBox, id: i + 1, ...box, ...(style && { useCustomSettings: true, ...style }),
-        })).reverse();
-        slide.overlayColor = c.logo === 'black' ? 'black' : 'white';
-        slide.showOverlay = c.logo !== 'off';
-        slide.photoCredit = c.photo?.credit ?? '';
-        if (c.photo) {
-            slide.baseImage = images[c.photo.file];
-            slide.imageScale = c.photo.zoom ?? 1;
-            slide.imageRotation = c.photo.rotation ?? 0;
-        }
+        const slide = createSlide();
+        slide.photo = { assetId: ids[c.photo?.file] ?? null, ...place(c.photo), credit: c.photo?.credit ?? '' };
         if (c.background) {
-            slide.useBlurBackground = true;
-            slide.useBaseImageForBlur = !c.background.file;
-            slide.blurImage = images[c.background.file] ?? null;
-            slide.blurIntensity = c.background.blur ?? 50;
-            slide.blurImageScale = c.background.zoom ?? 1;
-            slide.blurImageRotation = c.background.rotation ?? 0;
+            slide.background = {
+                on: true, source: c.background.file || c.background.notChosen ? 'picture' : 'photo', assetId: ids[c.background.file] ?? null,
+                blur: c.background.blur ?? 50, ...place(c.background),
+            };
         }
-        const banner = { ...c.banner };
-        if (banner.preset) slide.selectedBannerPreset = banner.preset;
-        if (banner.off) slide.showBanner = false;
-        for (const [name, field] of Object.entries({
-            text: 'bannerText', color: 'bannerColor', opacity: 'bannerOpacity', letterSpacing: 'bannerLetterSpacing',
-            fontSize: 'bannerFontSize', fontFamily: 'bannerFontFamily', fontWeight: 'bannerFontWeight',
-            fontStyle: 'bannerFontStyle', align: 'bannerTextAlign', textCase: 'bannerTextCase',
-        })) if (name in banner) slide[field] = banner[name];
-
-        const style = {
-            fontSize: 40, color: '#ffffff', fontFamily: 'Helvetica Neue', fontWeight: 'normal', fontStyle: 'normal',
-            textAlign: 'left', justify: false, textCase: 'default', ...c.style,
+        slide.logo = c.logo ?? 'white';
+        slide.textMargin = c.margin ?? 20;
+        slide.textboxes = (c.textboxes ?? [{}]).map(({ style: own, text, ...box }) => ({ ...createTextbox(text, style({ ...(own ? {} : c.style), ...own })), ...box }));
+        const { preset, off, text = 'Custom', ...bannerStyle } = c.banner ?? {};
+        const found = defaultPresets.find(p => p.id === (preset ?? 'custom'));
+        slide.banner = {
+            on: !off, text, preset: { id: found.id, name: found.name, emoji: found.match, dots: presetDots(found) },
+            style: { ...slide.banner.style, ...bannerStyle },
         };
-        const apply = () => editor().flushSync(() => {
-            const e = editor();
-            e.setAspectRatio(c.size ?? '4:5');
-            e.setTextBoxMargin(c.margin ?? 20);
-            e.setShowSafeMargins(!!c.safeArea);
-            e.setGlobalFontSize(style.fontSize);
-            e.setGlobalColor(style.color);
-            e.setGlobalFontFamily(style.fontFamily);
-            e.setGlobalFontWeight(style.fontWeight);
-            e.setGlobalFontStyle(style.fontStyle);
-            e.setGlobalTextAlign(style.textAlign);
-            e.setGlobalJustify(style.justify);
-            e.setGlobalTextCase(style.textCase);
-            e.restoreSlide(slide);
-        });
-        apply();
-        await settle();
-        // Positions are stored in screen pixels, and the display scale is only known once the layout has settled
-        const toScreen = (p) => ({ x: (p?.x ?? 0) * editor().scale, y: (p?.y ?? 0) * editor().scale });
-        slide.imagePosition = toScreen(c.photo);
-        slide.blurImagePosition = toScreen(c.background);
-        apply();
-        await settle();
-        const canvas = await editor().drawOpenSlide({ safeArea: !!c.safeArea });
-        return canvas.toDataURL('image/png').split(',')[1];
-    }, { testCase, photos });
+        const post = createPost({ size: c.size ?? '4:5', slides: [slide] });
+        if (c.eventLogo) post.eventLogo = { on: true, logoId: null, name: 'Logo', assetId: ids[c.eventLogo.file], scale: c.eventLogo.scale ?? 1 };
+        open(post);
+        return (await drawSlide(post, slide, { safeArea: !!c.safeArea, hidden: (c.hide ?? []).map(i => slide.textboxes[i].id) })).toDataURL('image/png').split(',')[1];
+    }, { testCase, pictures: Object.fromEntries(files.map(f => [f, dataUrl(f)])) });
     return Buffer.from(png, 'base64');
 }

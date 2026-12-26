@@ -1,37 +1,37 @@
-import { useCallback, useRef } from 'react';
-import { renderSlide } from './renderSlide';
+import { useEffect, useRef } from 'react';
+import { drawSlide } from './drawSlide';
 
-// Draws the open slide on the visible canvas. Each drawing is made off-screen and copied over when it is finished, so
+// Keeps a visible canvas showing a slide. Every drawing is made off-screen and copied over when it is finished, so
 // half-drawn slides never show. One runs at a time: changes made meanwhile are drawn right after, with the newest data.
-// `getDrawing` returns renderSlide's arguments after `ctx`.
-export function useSlideCanvas(canvasRef, getDrawing) {
-    const latest = useRef(getDrawing);
-    latest.current = getDrawing;
-    const state = useRef({ running: null, again: false, buffer: null });
+// `delay` (ms) waits for a pause in the changes, so thumbnails don't slow down dragging.
+export function useSlideCanvas(canvasRef, post, slide, { safeArea = false, hidden, redrawKey, delay = 0 } = {}) {
+    const latest = useRef();
+    latest.current = [post, slide, { safeArea, hidden }];
+    const state = useRef({ running: false, again: false });
 
-    return useCallback(() => {
+    useEffect(() => {
         const s = state.current;
-        if (s.running) {
+        const draw = () => {
             s.again = true;
-            return s.running;
-        }
-        const run = async () => {
-            do {
-                s.again = false;
-                const visible = canvasRef.current;
-                if (!visible) return;
-                s.buffer ??= document.createElement('canvas');
-                s.buffer.width = visible.width;
-                s.buffer.height = visible.height;
-                await renderSlide(s.buffer.getContext('2d'), ...latest.current());
-                // The size may have changed while drawing; the next round then draws the right one
-                if (visible.width !== s.buffer.width || visible.height !== s.buffer.height) continue;
-                const ctx = visible.getContext('2d');
-                ctx.clearRect(0, 0, visible.width, visible.height);
-                ctx.drawImage(s.buffer, 0, 0);
-            } while (s.again);
+            if (s.running) return;
+            s.running = true;
+            (async () => {
+                while (s.again) {
+                    s.again = false;
+                    const drawing = await drawSlide(...latest.current);
+                    const visible = canvasRef.current;
+                    if (!visible) return;
+                    const width = Math.round(Number(visible.dataset.width) || drawing.width);
+                    visible.width = width;
+                    visible.height = Math.round(width * drawing.height / drawing.width);
+                    const ctx = visible.getContext('2d');
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(drawing, 0, 0, visible.width, visible.height);
+                }
+            })().catch(err => console.error('Could not draw the slide:', err)).finally(() => { s.running = false; });
         };
-        s.running = run().finally(() => { s.running = null; });
-        return s.running;
-    }, [canvasRef]);
+        if (!delay || !s.drawn) { s.drawn = true; draw(); return; }
+        const timer = setTimeout(draw, delay);
+        return () => clearTimeout(timer);
+    }, [canvasRef, post.size, post.eventLogo, slide, safeArea, hidden?.join(), redrawKey, delay]);
 }

@@ -1,20 +1,26 @@
 import { canvasRGBA } from 'stackblur-canvas';
 
-// The blurred picture behind the photo: the photo itself or another picture
-export function drawBackground(ctx, dimensions, slide, { createCanvas }) {
-    const {
-        useBlurBackground, useBaseImageForBlur, baseImage, blurImage, blurIntensity,
-        blurImageScale, blurImagePosition, blurImageRotation,
-    } = slide;
-    if (!useBlurBackground) return;
+// Blurring takes longer than everything else together, so the last results are kept: moving the photo in front of a
+// background or typing doesn't blur it again
+const blurred = new Map();
+const KEEP = 3;
 
-    const blurSourceImage = useBaseImageForBlur ? baseImage : blurImage;
+// The blurred picture behind the photo: the photo itself or another picture
+export function drawBackground(ctx, dimensions, slide, { image, createCanvas }) {
+    const { on, source, assetId, blur, zoom, x, y, rotation } = slide.background;
+    if (!on) return;
+    // Until another picture is chosen, the photo is used
+    const sourceId = source === 'picture' && assetId ? assetId : slide.photo.assetId;
+    const blurSourceImage = image(sourceId);
+    const key = [sourceId, blur, zoom, x, y, rotation, dimensions.width, dimensions.height].join();
+    if (blurred.has(key)) {
+        ctx.drawImage(blurred.get(key), 0, 0);
+        return;
+    }
 
     if (blurSourceImage) {
         const centerX = dimensions.width / 2;
         const centerY = dimensions.height / 2;
-        const blurImgX = blurImagePosition.x;
-        const blurImgY = blurImagePosition.y;
 
         const blurImgAspect = blurSourceImage.width / blurSourceImage.height;
         const canvasAspect = dimensions.width / dimensions.height;
@@ -33,12 +39,14 @@ export function drawBackground(ctx, dimensions, slide, { createCanvas }) {
         tempCanvas.height = dimensions.height;
         const tempCtx = tempCanvas.getContext('2d');
         tempCtx.save();
-        tempCtx.translate(centerX + blurImgX, centerY + blurImgY);
-        tempCtx.rotate((blurImageRotation * Math.PI) / 180);
-        tempCtx.scale(blurImageScale, blurImageScale);
+        tempCtx.translate(centerX + x, centerY + y);
+        tempCtx.rotate((rotation * Math.PI) / 180);
+        tempCtx.scale(zoom, zoom);
         tempCtx.drawImage(blurSourceImage, -blurDrawWidth / 2, -blurDrawHeight / 2, blurDrawWidth, blurDrawHeight);
         tempCtx.restore();
-        canvasRGBA(tempCanvas, 0, 0, dimensions.width, dimensions.height, blurIntensity);
+        canvasRGBA(tempCanvas, 0, 0, dimensions.width, dimensions.height, blur);
         ctx.drawImage(tempCanvas, 0, 0);
+        blurred.set(key, tempCanvas);
+        if (blurred.size > KEEP) blurred.delete(blurred.keys().next().value);
     }
 }

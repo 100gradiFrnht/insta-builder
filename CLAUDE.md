@@ -19,25 +19,36 @@ Plain JavaScript, no state library, no UI framework.
 |---|---|
 | `npm run dev` | The app with the fake Worker. Posting password: `test` |
 | `npm test` | All tests |
-| `npm run test:unit` | Vitest: post texts and the fake Worker |
-| `npm run test:e2e` | Playwright: reference pictures, export and publishing |
+| `npm run test:unit` | Vitest: post data, texts and the Worker |
+| `npm run test:e2e` | Playwright: reference pictures and everything people do in the app |
 | `npm run test:e2e:update` | Saves new reference pictures. Only for a change that is meant to look different |
-| `npx playwright install chromium` | Needed once per computer, and after updating Playwright |
+| `npx playwright install chromium webkit` | Needed once per computer, and after updating Playwright |
 
 `VITE_WORKER_URL` overrides the Worker address.
 
 ## Layout
 
-- `src/App.jsx`: the editor and its state
-- `src/drawing/`: draws a slide. `renderSlide` uses only its arguments, no React state or page elements; exports, copies,
-  the preview and publishing each draw on their own canvas. `useSlideCanvas` keeps the visible canvas up to date
-- `src/components/`: preview and publishing (`PostPreview`, `SendPanel`), preset manager
-- `src/utils/socialPosts.js`: thread and caption texts, hashtags, dots, character counting
-- `src/utils/bufferClient.js`, `useSharedBannerPresets.js`: calls to the Worker. The address is in `src/config.js`
-- `worker/`: the Worker. `cors-proxy.js` routes to `presets.js` and `buffer.js`
+- `src/App.jsx`: puts the bars, the slide, the settings and the windows together
+- `src/model/`: the post as plain data (`post.js`), every change to it (`reducer.js`), undo (`history.js`) and the texts and
+  pictures that get posted (`social.js`). Change post data only through reducer actions. Positions are in canvas units
+- `src/storage/`: pictures (`assets.js`, referenced by id), the draft in IndexedDB, project files. `readPost` in
+  `projectFile.js` rebuilds drafts and files field by field: **a new field has to be added there too, or it gets lost**
+- `src/drawing/`: draws a slide. `renderSlide` uses only its arguments. `drawSlide` gives every drawing its own canvas
+- `src/hooks/`: `useEditor` (the open post, for all components), exporting, publishing, team logos
+- `src/components/`: by area. `ui/` has the shared controls, windows, menus and messages
+- `src/utils/`: hashtags, dots and character counting, banner presets, calls to the Worker. The address is in `src/config.js`
+- `worker/`: the Worker. `cors-proxy.js` routes to presets, logos and Buffer; `log.js` is the publishing log
 - `dev/fake-worker.js`: runs the code in `worker/` with in-memory storage and a pretend Buffer
 - `tests/e2e/cases.js`: every slide with a reference picture, in canvas units. `editor.js` loads a case into the app;
   when the app's data changes, change `editor.js` and keep the cases and pictures
+
+## Rules that are easy to break
+
+- A post must never be sent twice: a post Buffer has accepted is only retried inside Buffer, one `sendId` is used per
+  opened preview, and a dropped connection is checked before anyone may retry (`usePublish.js`)
+- A post keeps its own copy of its banner preset and event logo, so changes by the team never alter existing posts
+- Uploaded SVG logos are converted to PNG in the browser. The Worker never stores or serves SVGs
+- A failing publishing log must never make publishing fail
 
 ## Fake Worker
 
@@ -47,7 +58,8 @@ Make a channel fail, while `npm run dev` is running:
 curl -X POST localhost:5173/__fake-worker/__settings -d '{"instagram": "rejected"}'
 ```
 
-Values: `ok`, `rejected`, `disconnected`, `publish-error` (accepted by Buffer, then not published). Channels:
+Values: `ok`, `rejected`, `disconnected`, `publish-error` (accepted by Buffer, then not published),
+`image-late` (Buffer can't read the picture at first). Channels:
 `twitter`, `bluesky`, `instagram`. `POST /__fake-worker/__settings?reset` starts over.
 
 ## Reference pictures

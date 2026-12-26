@@ -1,16 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-    applyListDots, buildCaption, buildThreadPosts, collectImageLibrary, countBluesky, countInstagram, countX,
-    extractMoreLink, hashtagFirstMentions, slideParagraphs, stripMarkdown,
-} from '../../src/utils/socialPosts';
-
-// Textboxes are given in reading order; the app stores them from the bottom up
-const slide = (boxes, more) => ({
-    baseImage: null,
-    textElements: boxes.map(b => (typeof b === 'string' ? { text: b } : b)).reverse(),
-    ...more,
-});
-const photo = (src) => ({ baseImage: { src } });
+import { applyListDots, countBluesky, countInstagram, countX, extractMoreLink, hashtagFirstMentions, stripMarkdown } from '../../src/utils/socialPosts';
 
 describe('counting', () => {
     test('X counts links as 23, emoji as 2 and Chinese characters as 2', () => {
@@ -69,52 +58,6 @@ describe('dots', () => {
     test('can start on line 1', () => {
         expect(applyListDots('A\nB', dots, true)).toBe('🔵 A\n🟡 B');
     });
-});
-
-describe('thread', () => {
-    test('one post per textbox, with that slide\'s emoji, its photo on the first post and More last', () => {
-        const slides = [slide(['First *box*', 'Second'], photo('one.jpg')), slide(['Third'], photo('two.jpg'))];
-        const posts = buildThreadPosts(slides, ['🇸🇪', '🇺🇦'], ' https://eurovoix.com/x ');
-        expect(posts.map(p => p.text)).toEqual(['🇸🇪 First box', '🇸🇪 Second', '🇺🇦 Third', 'More: https://eurovoix.com/x']);
-        expect(posts.map(p => p.images.map(i => i.src))).toEqual([['one.jpg'], [], ['two.jpg'], []]);
-        expect(posts.map(p => p.slideIdx)).toEqual([0, 0, 1, null]);
-    });
-    test('without a link the More post is marked as left out', () => {
-        expect(buildThreadPosts([slide(['A'])], [''], '  ').at(-1)).toMatchObject({ isMore: true, omitted: true, text: '' });
-    });
-    test('a slide with a photo and no text still makes a post; an empty slide does not', () => {
-        const posts = buildThreadPosts([slide([' '], photo('one.jpg')), slide([''])], ['🇸🇪', '🇸🇪'], '');
-        expect(posts.filter(p => !p.isMore)).toMatchObject([{ slideIdx: 0, text: '' }]);
-    });
-    test('a dot on line 1 replaces the emoji', () => {
-        const slides = [slide([{ text: 'A\nB', dotted: true, dotFirstLine: true }, { text: 'C\nD', dotted: true }])];
-        expect(buildThreadPosts(slides, ['🇺🇦'], '', [['🔵', '🟡']]).slice(0, 2).map(p => p.text)).toEqual(['🔵 A\n🟡 B', '🇺🇦 C\n🔵 D']);
-    });
-    test('the hashtag is used once in the whole thread', () => {
-        const slides = [slide(['Eurovision']), slide(['Eurovision'])];
-        expect(buildThreadPosts(slides, ['', ''], '').slice(0, 2).map(p => p.text)).toEqual(['#Eurovision', 'Eurovision']);
-    });
-});
-
-describe('caption', () => {
-    test('all textboxes with empty lines between, and an emoji only at the start', () => {
-        expect(buildCaption([slide(['Eurovision', 'B']), slide(['C'])], '🇸🇪')).toBe('🇸🇪 #Eurovision\n\nB\n\nC');
-    });
-    test('is empty without text', () => expect(buildCaption([slide(['  '])], '🇸🇪')).toBe(''));
-    test('starts with a dot instead of the emoji when line 1 has one', () => {
-        expect(buildCaption([slide([{ text: 'A', dotted: true, dotFirstLine: true }])], '🇸🇪', [['🔴']])).toBe('🔴 A');
-    });
-});
-
-test('paragraphs come in reading order, without empty ones', () => {
-    expect(slideParagraphs(slide(['Top', ' ', 'Bottom']))).toEqual(['Top', 'Bottom']);
-});
-
-test('the picture library lists slide photos and unused import pictures once', () => {
-    const allImages = [{ fullsize: 'a', thumb: 'a-small' }, { fullsize: 'b', thumb: 'b-small' }];
-    const imported = { ...photo('data:a'), bskyData: { allImages }, bskySelectedImageIdx: 0 };
-    const library = collectImageLibrary([slide(['x'], imported), slide(['y'], { bskyData: { allImages: [allImages[1]] } })]);
-    expect(library.map(i => i.src)).toEqual(['data:a', 'b-small']);
 });
 
 describe('the More link in an imported post', () => {

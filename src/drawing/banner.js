@@ -1,28 +1,29 @@
 import { parseTextWithEmoji } from '../utils/emoji';
 import { transformTextCase } from '../utils/textTransform';
-import { bottomMargin } from './textboxes';
+import { bottomMargin, boxWidth } from './textboxes';
 
 const isNumber = (value) => typeof value === 'number' && !isNaN(value);
 
 // The coloured strip on top of the highest textbox
 export async function drawBanner(ctx, dimensions, post, slide, textBoxHeights, { loadEmoji }) {
+    const { banner } = slide;
     const {
-        textElements, showBanner, bannerText, bannerColor, bannerOpacity, bannerLetterSpacing, bannerFontSize,
-        bannerFontFamily, bannerFontWeight, bannerFontStyle, bannerTextAlign, bannerTextCase,
-    } = slide;
-    if (!showBanner || textElements.length === 0) return;
+        color: bannerColor, opacity: bannerOpacity, letterSpacing: bannerLetterSpacing, fontSize: bannerFontSize,
+        fontFamily: bannerFontFamily, fontWeight: bannerFontWeight, fontStyle: bannerFontStyle, align: bannerTextAlign,
+    } = banner.style;
+    if (!banner.on || textBoxHeights.length === 0) return;
     if (!isNumber(bannerFontSize) || bannerFontSize <= 0 || !isNumber(bannerLetterSpacing) || !isNumber(bannerOpacity)) return;
 
     // Calculate the position from the textBoxHeights
     let bannerY = dimensions.height - bottomMargin(post.size);
-    for (let i = 0; i < textElements.length; i++) {
-        bannerY -= textBoxHeights[i].height;
-        if (i < textElements.length - 1) {
-            bannerY -= post.textBoxMargin;
+    for (let i = 0; i < textBoxHeights.length; i++) {
+        bannerY -= textBoxHeights[i];
+        if (i < textBoxHeights.length - 1) {
+            bannerY -= slide.textMargin;
         }
     }
 
-    const bannerWidth = 965;
+    const bannerWidth = boxWidth(dimensions);
     const bannerHeight = 89;
     const bannerX = dimensions.width / 2 - bannerWidth / 2;
     const bannerTopY = bannerY - bannerHeight + 1;
@@ -68,7 +69,7 @@ export async function drawBanner(ctx, dimensions, post, slide, textBoxHeights, {
     ctx.closePath();
     ctx.stroke();
 
-    const displayText = transformTextCase(bannerText, bannerTextCase);
+    const displayText = transformTextCase(banner.text, banner.style.textCase);
 
     // Draw banner text with letter spacing and emoji support
     ctx.fillStyle = '#ffffff';

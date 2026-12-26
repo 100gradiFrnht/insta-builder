@@ -3,9 +3,10 @@ import twemoji from 'twemoji';
 // Cache for loaded emoji images
 const emojiImageCache = new Map();
 
-// Regular expression to match emoji including flag sequences
-// Matches: flag sequences (regional indicators), emoji with variation selectors, and other emoji
-const emojiRegex = /([\u{1F1E6}-\u{1F1FF}]{2}|\p{Emoji_Presentation}|\p{Emoji}\uFE0F)/gu;
+// Matches, in this order: country flags, flags such as England's, keycaps (1️⃣), and all other emoji with an optional
+// skin tone, including ones joined from several (👩‍🎤, 🏳️‍🌈)
+const single = '(?:\\p{Emoji_Presentation}|\\p{Extended_Pictographic}\\uFE0F|\\p{Extended_Pictographic}(?=\\p{Emoji_Modifier}))\\p{Emoji_Modifier}?';
+const emojiRegex = new RegExp(`([\\u{1F1E6}-\\u{1F1FF}]{2}|\\u{1F3F4}[\\u{E0061}-\\u{E007A}]+\\u{E007F}|[0-9#*]\\uFE0F?\\u20E3|${single}(?:\\u200D(?:${single}|\\p{Extended_Pictographic}))*)`, 'gu');
 
 /**
  * Parse text and split it into segments of text and emoji
@@ -60,6 +61,8 @@ export function parseTextWithEmoji(text) {
  */
 function getEmojiCodePoint(emoji) {
     const codePoints = [];
+    // Twemoji leaves "show as emoji" (FE0F) out of file names, except in joined emoji
+    if (!emoji.includes('\u200D')) emoji = emoji.replaceAll('\uFE0F', '');
     for (let i = 0; i < emoji.length; i++) {
         const code = emoji.codePointAt(i);
         if (code) {

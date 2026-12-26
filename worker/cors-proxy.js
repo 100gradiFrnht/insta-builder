@@ -1,4 +1,5 @@
 import { CORS_HEADERS, json } from './http.js';
+import { handleLogos } from './logos.js';
 import { handlePresets } from './presets.js';
 import { handleMedia, handleBuffer } from './buffer.js';
 
@@ -11,6 +12,7 @@ export default {
     const { pathname, searchParams } = new URL(request.url);
     try {
       if (pathname === '/presets') return await handlePresets(request, env);
+      if (pathname === '/logos' || pathname.startsWith('/logos/')) return await handleLogos(request, env);
       if (pathname === '/media' || pathname.startsWith('/media/')) return await handleMedia(request, env);
       if (pathname.startsWith('/buffer/')) return await handleBuffer(request, env);
     } catch (err) {

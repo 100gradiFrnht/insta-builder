@@ -37,6 +37,8 @@ export const cases = {
     'font-large-medium': { style: { fontSize: 64, fontWeight: '500', color: '#8ec5ff' }, textboxes: [text(LONG)] },
     'font-bold-italic': { style: { fontWeight: 'bold', fontStyle: 'italic', fontSize: 28 }, textboxes: [text(LONG)] },
     'markdown': { textboxes: [text(`Plain **bold words** and *italic words* and ***both of them*** in one line that wraps **across the edge of the box** nicely.\n**Unclosed and 5 * 3`)] },
+    'markdown-loose-stars': { textboxes: [text('one * two * three, 5 * 3 = 15, but *this* is italic')] },
+    'justify-mixed': { style: { justify: true }, textboxes: [text(`🇸🇪 Sweden **sends its winner** and *a very happy delegation* to the host city, where rehearsals begin on Monday. ${LONG}\nA short last line`)] },
     'markdown-center': { style: { textAlign: 'center' }, textboxes: [text('Plain **bold** and *italic*, 🇺🇦 **flag** too')] },
 
     // Emoji and dotted lists
@@ -44,6 +46,8 @@ export const cases = {
     'emoji-right': { style: { textAlign: 'right' }, textboxes: [text('🎤 Sound check\nTonight 🇸🇪')] },
     'dots': { banner: { preset: 'ukraine', text: '🇺🇦 Ukraine' }, textboxes: [text('The finalists:\nArtist one\nArtist two\n\nArtist **three**', { dotted: true })] },
     'dots-first-line': { banner: { preset: 'germany', text: '🇩🇪 Germany' }, textboxes: [text(`Artist one\n${LONG}\nArtist three`, { dotted: true, dotFirstLine: true })] },
+
+    'emoji-special': { textboxes: [text('Love ❤️, a singer 👩‍🎤, thumbs 👍🏽, England 🏴󠁧󠁢󠁥󠁮󠁧󠁿 and number 1️⃣')] },
 
     // Banner
     'banner-breaking': { banner: { preset: 'breaking', text: 'BREAKING', letterSpacing: 0.85, align: 'center', color: '#850000' } },
@@ -66,7 +70,23 @@ export const cases = {
     'photo-all': { size: '9:16', photo: { ...tall, zoom: 1.5, x: -120, y: 90, rotation: 270 } },
     'photo-credit': { photo: { ...wide, credit: '© Corinne Cumming / EBU' } },
 
+    // 16:9
+    'wide': { size: '16:9', photo: wide, eventLogo: { file: 'logo-wide.png' }, textboxes: [text(LONG)] },
+    'wide-black-centered': { size: '16:9', logo: 'black', photo: tall, style: { textAlign: 'center' }, banner: { text: 'Wide', align: 'right' }, textboxes: [text('One'), text(`${LONG} ${LONG}`)] },
+    'wide-safe-area': { size: '16:9', safeArea: true, photo: wide },
+
+    // Event logo
+    ...forEach(['4:5', '1:1', '9:16'], 'event-logo', size => ({ size, photo: wide, eventLogo: { file: 'logo-wide.png' } })),
+    'event-logo-square-small': { photo: tall, eventLogo: { file: 'photo-tall.png', scale: 0.7 } },
+    'event-logo-large': { photo: wide, eventLogo: { file: 'logo-wide.png', scale: 1.5 } },
+
+    // Textboxes hidden on pictures for X and Bluesky
+    'hide-middle': { photo: wide, textboxes: [text('Top'), text('Middle'), text('Bottom')], hide: [1] },
+    'hide-top': { photo: wide, textboxes: [text('Top'), text('Bottom')], hide: [0] },
+    'hide-all': { photo: wide, textboxes: [text('Top'), text('Bottom')], hide: [0, 1] },
+
     // Blurred background
+    'background-not-chosen': { photo: { ...wide, zoom: 0.6 }, background: { notChosen: true } },
     'background-same-photo': { photo: { ...wide, zoom: 0.6 }, background: {} },
     'background-other-picture': { photo: { ...wide, zoom: 0.6 }, background: { file: 'photo-tall.png', blur: 20 } },
     'background-moved': { size: '1:1', photo: { ...tall, zoom: 0.5 }, background: { blur: 80, zoom: 1.8, x: 150, y: -60, rotation: 180 } },

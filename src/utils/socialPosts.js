@@ -27,20 +27,6 @@ export const applyListDots = (text, dots, dotFirstLine) => {
         .join('\n');
 };
 
-// Text as posted for one textbox: markdown removed, list dots applied. `flagless` means line 1 carries a dot,
-// so no flag emoji goes in front of it.
-const textboxPost = (el, dots) => {
-    const text = stripMarkdown(el.text || '').trim();
-    if (!el.dotted || !dots?.length) return { text, flagless: false };
-    return { text: applyListDots(text, dots, el.dotFirstLine), flagless: !!el.dotFirstLine };
-};
-
-// Textboxes are stacked from the bottom, so index 0 is the lowest box; reading order is reversed
-const slideItems = (slide, dots) =>
-    [...slide.textElements].reverse().map(el => textboxPost(el, dots)).filter(item => item.text);
-
-export const slideParagraphs = (slide, dots = []) => slideItems(slide, dots).map(item => item.text);
-
 export const withEmoji = (emoji, text) => (emoji ? `${emoji} ${text}` : text);
 
 // The first mention of each phrase (across all texts, in order) becomes a hashtag. "Eurovision Asia" is its own
@@ -101,64 +87,6 @@ export const countBluesky = (text) => graphemes(text).length;
 
 // Instagram counts UTF-16 code units, and each line break as 2
 export const countInstagram = (text) => text.length + (text.match(/\n/g) || []).length;
-
-// Thread for X and Bluesky: every slide's textboxes in order, each prefixed with that slide's emoji,
-// then a plain "More:" post. The More post is optional: without a link it is marked `omitted` and not sent. The first Eurovision / Eurovision Asia mention becomes a hashtag. Each slide's original image goes on the first post from that slide.
-export const buildThreadPosts = (slides, emojis, moreLink, dots = []) => {
-    const posts = [];
-    const items = slides.map((slide, i) => slideItems(slide, dots[i]));
-    const tagged = hashtagFirstMentions(items.flat().map(item => item.text));
-    let next = 0;
-    slides.forEach((slide, slideIdx) => {
-        const slidePosts = items[slideIdx].map(item => ({ ...item, text: tagged[next++] }));
-        const image = slide.baseImage ? [slideImageRef(slide, slideIdx)] : [];
-        if (slidePosts.length === 0) {
-            if (image.length) posts.push({ slideIdx, text: '', images: image });
-            return;
-        }
-        slidePosts.forEach((item, i) => posts.push({
-            slideIdx,
-            text: item.flagless ? item.text : withEmoji(emojis[slideIdx], item.text),
-            images: i === 0 ? image : [],
-        }));
-    });
-    const link = moreLink.trim();
-    posts.push({ slideIdx: null, isMore: true, omitted: !link, text: link ? `More: ${link}` : '', images: [] });
-    return posts;
-};
-
-// Instagram caption: all slides' paragraphs separated by blank lines; only the first starts with the emoji
-// (unless that textbox puts a list dot on its first line instead)
-export const buildCaption = (slides, emoji, dots = []) => {
-    const items = slides.flatMap((slide, i) => slideItems(slide, dots[i]));
-    if (items.length === 0) return '';
-    const paragraphs = hashtagFirstMentions(items.map(item => item.text));
-    const first = items[0].flagless ? paragraphs[0] : withEmoji(emoji, paragraphs[0]);
-    return [first, ...paragraphs.slice(1)].join('\n\n');
-};
-
-export const slideImageRef = (slide, slideIdx) => ({
-    key: `slide-${slideIdx}`,
-    label: `Slide ${slideIdx + 1} image`,
-    src: slide.baseImage.src,
-    kind: 'slide',
-});
-
-// Every image the user can attach in the preview: slide originals plus unused images from Bluesky imports
-export const collectImageLibrary = (slides) => {
-    const library = [];
-    const seen = new Set();
-    slides.forEach((slide, slideIdx) => {
-        if (slide.baseImage) library.push(slideImageRef(slide, slideIdx));
-        (slide.bskyData?.allImages || []).forEach((img, i) => {
-            const usedAsBase = i === slide.bskySelectedImageIdx && !slide.bskyCustomImage && slide.baseImage;
-            if (usedAsBase || seen.has(img.fullsize)) return;
-            seen.add(img.fullsize);
-            library.push({ key: `bsky-${img.fullsize}`, label: 'From Bluesky import', src: img.thumb, url: img.fullsize, kind: 'bsky' });
-        });
-    });
-    return library;
-};
 
 // Finds the link that follows "More:" in a Bluesky post. The visible text is shortened, so the full URL
 // comes from the post's link facets (whose offsets are UTF-8 bytes).

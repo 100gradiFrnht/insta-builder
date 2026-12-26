@@ -2,196 +2,87 @@ import { parseMarkdown } from '../utils/markdown';
 import { transformTextCase } from '../utils/textTransform';
 import { applyListDots } from '../utils/socialPosts';
 
-const displayText = (el, slide) => (el.dotted ? applyListDots(el.text, slide.listDots, el.dotFirstLine) : el.text);
-
-// Known bug, kept on purpose until it is fixed on its own: box heights are measured with a different list of text
-// cases than the one used for drawing. Title and sentence case can therefore leave a gap under the banner, and
-// "capitalize" changes the height but not the text.
-const measuredTextCase = (text, textCase) => {
-    switch (textCase) {
-        case 'uppercase': return text.toUpperCase();
-        case 'lowercase': return text.toLowerCase();
-        case 'capitalize': return text.replace(/\b\w/g, l => l.toUpperCase());
-        default: return text;
-    }
-};
+const displayText = (el, slide) => (el.dotted ? applyListDots(el.text, slide.banner.preset.dots, el.dotFirstLine) : el.text);
 
 // Space under the lowest textbox
 export const bottomMargin = (size) => (size === '9:16' ? 106 : 31);
 
-// Heights of all textboxes, from the lowest up. The banner sits on top of them.
-export function measureTextboxes(ctx, post, slide) {
-    const {
-        fontSize: globalFontSize, fontFamily: globalFontFamily, fontWeight: globalFontWeight,
-        fontStyle: globalFontStyle, textCase: globalTextCase,
-    } = post.textStyle;
-    const textBoxHeights = [];
+// Textboxes and the banner leave the same space at the sides on every size
+export const boxWidth = (dimensions) => dimensions.width - 115;
 
-    slide.textElements.forEach((el) => {
-        // Use global settings if not using custom settings
-        const rawFontSize = el.useCustomSettings ? el.fontSize : globalFontSize;
-        const fontSize = (typeof rawFontSize === 'number' && !isNaN(rawFontSize) && rawFontSize > 0) ? rawFontSize : 40;
-        const fontFamily = el.useCustomSettings ? (el.fontFamily || 'Helvetica Neue') : globalFontFamily;
-        const fontStyle = el.useCustomSettings ? (el.fontStyle || 'normal') : globalFontStyle;
-        const fontWeight = el.useCustomSettings ? (el.fontWeight || 'normal') : globalFontWeight;
-        const textCase = el.useCustomSettings ? (el.textCase || 'default') : globalTextCase;
+const PADDING_Y = 40; // above and below the text
+const TEXT_MARGIN = 30; // left and right of the text
 
-        // Skip calculation if fontSize is invalid
-        if (typeof rawFontSize !== 'number' || isNaN(rawFontSize) || rawFontSize <= 0) {
-            textBoxHeights.push({ height: 0, marginBottom: 0 });
+const segmentFont = (seg, { fontStyle, fontWeight, fontSize, fontFamily }) =>
+    `${seg.italic ? 'italic' : fontStyle} ${seg.bold ? 'bold' : fontWeight} ${fontSize}px ${fontFamily}`;
+
+// Splits a textbox into lines of { text, bold, italic } segments that fit its width. `endsParagraph` marks lines that
+// are followed by a line break in the text. Returns null for a style that cannot be drawn.
+function layoutText(ctx, dimensions, slide, el) {
+    const { fontSize } = el.style;
+    if (typeof fontSize !== 'number' || isNaN(fontSize) || fontSize <= 0) return null;
+    const maxWidth = boxWidth(dimensions) - TEXT_MARGIN * 2;
+    const lines = [];
+
+    transformTextCase(displayText(el, slide), el.style.textCase).split('\n').forEach(paragraph => {
+        if (paragraph.trim() === '') {
+            lines.push([{ text: '', bold: false, italic: false }]);
             return;
         }
-
-        ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-        const lineHeight = fontSize * 1.2;
-        const paddingVertical = 40;
-
-        const transformedText = measuredTextCase(displayText(el, slide), textCase);
-        const textMargin = 30;
-        const availableTextWidth = 965 - (textMargin * 2);
-
-        const wrapText = (text, maxWidth) => {
-            const paragraphs = text.split('\n');
-            const allLines = [];
-            paragraphs.forEach(paragraph => {
-                if (paragraph.trim() === '') {
-                    allLines.push('');
+        let line = [];
+        let lineWidth = 0;
+        let space = false; // whether the text has a space before the next word
+        for (const seg of parseMarkdown(paragraph)) {
+            ctx.font = segmentFont(seg, el.style);
+            seg.text.split(' ').forEach((word, i) => {
+                if (i > 0) space = true;
+                if (word === '') return;
+                const prefix = line.length && space ? ' ' : '';
+                const width = ctx.measureText(prefix + word).width;
+                space = false;
+                if (line.length && lineWidth + width > maxWidth) {
+                    lines.push(line);
+                    line = [{ text: word, bold: seg.bold, italic: seg.italic }];
+                    lineWidth = ctx.measureText(word).width;
                     return;
                 }
-                const mdSegs = parseMarkdown(paragraph);
-                let lineWidth = 0;
-                let lineHasWords = false;
-                const flushLine = () => { allLines.push('x'); lineWidth = 0; lineHasWords = false; };
-                for (const seg of mdSegs) {
-                    const segWeight = seg.bold ? 'bold' : fontWeight;
-                    const segStyle = seg.italic ? 'italic' : fontStyle;
-                    ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
-                    for (const word of seg.text.split(' ')) {
-                        if (word === '') continue;
-                        const prefix = lineHasWords ? ' ' : '';
-                        const w = ctx.measureText(prefix + word).width;
-                        if (lineHasWords && lineWidth + w > maxWidth) {
-                            flushLine();
-                            lineWidth = ctx.measureText(word).width;
-                            lineHasWords = true;
-                        } else {
-                            lineWidth += w;
-                            lineHasWords = true;
-                        }
-                    }
-                }
-                if (lineHasWords) flushLine();
+                const last = line.at(-1);
+                if (last && last.bold === seg.bold && last.italic === seg.italic) last.text += prefix + word;
+                else line.push({ text: prefix + word, bold: seg.bold, italic: seg.italic });
+                lineWidth += width;
             });
-            return allLines;
-        };
-
-        const lines = wrapText(transformedText, availableTextWidth);
-        const totalTextHeight = lines.length * lineHeight;
-        const rectHeight = totalTextHeight + paddingVertical * 2;
-
-        textBoxHeights.push({
-            height: rectHeight,
-            marginBottom: post.textBoxMargin
-        });
+        }
+        if (line.length) lines.push(line);
+        lines.at(-1).endsParagraph = true;
     });
 
-    return textBoxHeights;
+    const lineHeight = fontSize * 1.2;
+    return { lines, lineHeight, height: lines.length * lineHeight + PADDING_Y * 2 };
 }
 
+// Layouts of all textboxes, from the lowest up, so the banner can sit on top of them.
+// `textboxes` lists the ones to draw, from the lowest up.
+export const layoutTextboxes = (ctx, dimensions, slide, textboxes) => textboxes.map(el => layoutText(ctx, dimensions, slide, el));
+
 // Draws the textboxes from the bottom of the slide up
-export async function drawTextboxes(ctx, dimensions, post, slide, { renderTextWithEmoji, measureTextWithEmoji }) {
-    const {
-        fontSize: globalFontSize, color: globalColor, fontFamily: globalFontFamily, fontWeight: globalFontWeight,
-        fontStyle: globalFontStyle, textAlign: globalTextAlign, textCase: globalTextCase,
-    } = post.textStyle;
-    const { textElements, showBanner } = slide;
+export async function drawTextboxes(ctx, dimensions, post, slide, textboxes, layouts, { renderTextWithEmoji, measureTextWithEmoji }) {
     let currentBottomY = dimensions.height - bottomMargin(post.size);
 
-    for (let index = 0; index < textElements.length; index++) {
-        const el = textElements[index];
-        // Use global settings if not using custom settings
-        const rawFontSize = el.useCustomSettings ? el.fontSize : globalFontSize;
-        const fontSize = (typeof rawFontSize === 'number' && !isNaN(rawFontSize) && rawFontSize > 0) ? rawFontSize : 40;
-        const fontFamily = el.useCustomSettings ? (el.fontFamily || 'Helvetica Neue') : globalFontFamily;
-        const fontStyle = el.useCustomSettings ? (el.fontStyle || 'normal') : globalFontStyle;
-        const fontWeight = el.useCustomSettings ? (el.fontWeight || 'normal') : globalFontWeight;
-        const textCase = el.useCustomSettings ? (el.textCase || 'default') : globalTextCase;
-        const textAlign = el.useCustomSettings ? (el.textAlign || 'left') : globalTextAlign;
-        const color = el.useCustomSettings ? (el.color || '#ffffff') : globalColor;
-
-        // Skip rendering if fontSize is invalid
-        if (typeof rawFontSize !== 'number' || isNaN(rawFontSize) || rawFontSize <= 0) {
-            continue;
-        }
-
-        ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-        const lineHeight = fontSize * 1.2;
-        const paddingVertical = 40; // Top and bottom padding
-        const textMargin = 30; // Margin inside the textbox for text
-
-        // Apply text case transformation
-        const transformedText = transformTextCase(displayText(el, slide), textCase);
-
-        const wrapMarkdownSegments = (text, maxWidth) => {
-            const paragraphs = text.split('\n');
-            const allLines = [];
-            paragraphs.forEach(paragraph => {
-                if (paragraph.trim() === '') {
-                    allLines.push([{ text: '', bold: false, italic: false }]);
-                    return;
-                }
-                const mdSegs = parseMarkdown(paragraph);
-                let lineSegs = [];
-                let lineWidth = 0;
-                const flushLine = () => { allLines.push(lineSegs); lineSegs = []; lineWidth = 0; };
-                for (const seg of mdSegs) {
-                    const segWeight = seg.bold ? 'bold' : fontWeight;
-                    const segStyle = seg.italic ? 'italic' : fontStyle;
-                    ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
-                    for (const word of seg.text.split(' ')) {
-                        if (word === '') continue;
-                        const hasContent = lineWidth > 0 || lineSegs.length > 0;
-                        const prefix = hasContent ? ' ' : '';
-                        const w = ctx.measureText(prefix + word).width;
-                        if (hasContent && lineWidth + w > maxWidth) {
-                            flushLine();
-                            lineSegs = [{ text: word, bold: seg.bold, italic: seg.italic }];
-                            lineWidth = ctx.measureText(word).width;
-                        } else {
-                            const last = lineSegs[lineSegs.length - 1];
-                            if (last && last.bold === seg.bold && last.italic === seg.italic) {
-                                last.text += prefix + word;
-                            } else {
-                                lineSegs.push({ text: prefix + word, bold: seg.bold, italic: seg.italic });
-                            }
-                            lineWidth += ctx.measureText(prefix + word).width;
-                        }
-                    }
-                }
-                if (lineSegs.length > 0) flushLine();
-            });
-            return allLines;
-        };
-
-        // Calculate available width for text (textbox width minus margins)
-        const availableTextWidth = 965 - (textMargin * 2);
-        const mdLines = wrapMarkdownSegments(transformedText, availableTextWidth);
-
-        // Calculate text block dimensions
-        const totalTextHeight = mdLines.length * lineHeight;
-
-        // Set fixed width to 965px
-        let textBoxWidth = 965;
-
-        // Rectangle dimensions
-        const rectHeight = totalTextHeight + paddingVertical * 2;
+    for (let index = 0; index < textboxes.length; index++) {
+        if (!layouts[index]) continue;
+        const { lines: mdLines, lineHeight, height: rectHeight } = layouts[index];
+        const { style } = textboxes[index];
+        const { fontSize, fontFamily, align: textAlign, color } = style;
+        const textMargin = TEXT_MARGIN;
+        const paddingVertical = PADDING_Y;
+        const textBoxWidth = boxWidth(dimensions);
 
         // Calculate stacked position from bottom to top
         const rectX = dimensions.width / 2 - textBoxWidth / 2;
         const rectY = currentBottomY - rectHeight;
 
         // Update currentBottomY for next textbox (add margin)
-        currentBottomY = rectY - post.textBoxMargin;
+        currentBottomY = rectY - slide.textMargin;
 
         // Draw rectangle with gradient background and rounded corners
         ctx.save();
@@ -208,8 +99,8 @@ export async function drawTextboxes(ctx, dimensions, post, slide, { renderTextWi
         ctx.beginPath();
 
         // Only the top textbox (last index) should have square top corners
-        const isTopTextbox = index === textElements.length - 1;
-        if (showBanner && isTopTextbox) {
+        const isTopTextbox = index === textboxes.length - 1;
+        if (slide.banner.on && isTopTextbox) {
             // Square top corners, rounded bottom corners
             ctx.moveTo(rectX, rectY);
             ctx.lineTo(rectX + textBoxWidth, rectY);
@@ -241,7 +132,7 @@ export async function drawTextboxes(ctx, dimensions, post, slide, { renderTextWi
         const innerRadius = borderRadius - strokeInset;
         ctx.beginPath();
 
-        if (showBanner && isTopTextbox) {
+        if (slide.banner.on && isTopTextbox) {
             // Square top corners, rounded bottom corners
             ctx.moveTo(rectX + strokeInset, rectY + strokeInset);
             ctx.lineTo(rectX + textBoxWidth - strokeInset, rectY + strokeInset);
@@ -284,9 +175,7 @@ export async function drawTextboxes(ctx, dimensions, post, slide, { renderTextWi
                 // Calculate total line width for alignment (including emojis)
                 let totalLineWidth = 0;
                 for (const seg of lineSegments) {
-                    const segWeight = seg.bold ? 'bold' : fontWeight;
-                    const segStyle = seg.italic ? 'italic' : fontStyle;
-                    ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
+                    ctx.font = segmentFont(seg, style);
                     totalLineWidth += measureTextWithEmoji(seg.text, fontSize);
                 }
 
@@ -300,16 +189,25 @@ export async function drawTextboxes(ctx, dimensions, post, slide, { renderTextWi
                     startX = rectX + textMargin;
                 }
 
+                // Justify shares the free space out between the words
+                const gaps = lineSegments.reduce((n, seg) => n + seg.text.split(' ').length - 1, 0);
+                const freeSpace = textBoxWidth - textMargin * 2 - totalLineWidth;
+                const extraGap = textAlign === 'justify' && !lineSegments.endsParagraph && gaps > 0 && freeSpace > 0 ? freeSpace / gaps : 0;
+
                 // Draw each segment with its styling
                 let currentX = startX;
                 for (const seg of lineSegments) {
-                    const segWeight = seg.bold ? 'bold' : fontWeight;
-                    const segStyle = seg.italic ? 'italic' : fontStyle;
-                    ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
+                    ctx.font = segmentFont(seg, style);
                     ctx.textAlign = 'left';
 
-                    const width = await renderTextWithEmoji(seg.text, currentX, lineY, fontSize, fontFamily);
-                    currentX += width;
+                    if (!extraGap) {
+                        currentX += await renderTextWithEmoji(seg.text, currentX, lineY, fontSize, fontFamily);
+                        continue;
+                    }
+                    for (const [w, word] of seg.text.split(' ').entries()) {
+                        if (w > 0) currentX += ctx.measureText(' ').width + extraGap;
+                        if (word) currentX += await renderTextWithEmoji(word, currentX, lineY, fontSize, fontFamily);
+                    }
                 }
             }
         };
