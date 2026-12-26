@@ -84,7 +84,7 @@ export default function PostPreview({ slides, presets, aspectRatio, moreLink, on
     useEffect(() => {
         let urls = [];
         let cancelled = false;
-        // Deferred so rendering (which swaps slides in the editor) never runs twice in parallel or inside React's commit
+        // Deferred so React's development mode, which starts effects twice, draws the slides only once
         const timer = setTimeout(() => {
             renderSlideImages()
                 .then(blobs => {

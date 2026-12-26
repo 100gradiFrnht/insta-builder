@@ -13,6 +13,39 @@ test('the exported file is the same as the drawn slide', async ({ page }) => {
     expect(readFileSync(await download.path()).equals(drawn)).toBe(true);
 });
 
+const visibleSlide = async (page) => Buffer.from((await page.locator('.canvas-container canvas').evaluate(c => c.toDataURL())).split(',')[1], 'base64');
+
+test('the slide on screen is the same as the drawn slide, also after quick changes', async ({ page }) => {
+    await openEditor(page);
+    const drawn = await drawCase(page, cases['boxes-three']);
+    expect((await visibleSlide(page)).equals(drawn)).toBe(true);
+    for (const text of ['🇸🇪', '🇸🇪 One', '🇸🇪 One\nmore', '🇺🇦 Last']) await page.locator('textarea').first().fill(text);
+    await page.waitForTimeout(300);
+    const again = await page.evaluate(async () => (await window.__editorTest.drawOpenSlide()).toDataURL());
+    expect((await visibleSlide(page)).equals(Buffer.from(again.split(',')[1], 'base64'))).toBe(true);
+});
+
+test('"Export all" draws every slide like its reference and leaves the open slide alone', async ({ page }) => {
+    await openEditor(page);
+    const drawn = [await drawCase(page, cases['boxes-three'])];
+    await page.getByTitle('Add a slide after this one').click();
+    drawn.push(await drawCase(page, cases['emoji-flags']));
+    // Record every change to the visible picture and to the slide buttons while exporting
+    await page.evaluate(() => {
+        window.changes = 0;
+        const canvas = document.querySelector('.canvas-container canvas');
+        const original = canvas.getContext('2d').drawImage;
+        canvas.getContext('2d').drawImage = function (...args) { window.changes++; return original.apply(this, args); };
+        new MutationObserver(() => { window.changes++; }).observe(document.getElementById('root'), { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+    const files = [];
+    page.on('download', d => files.push(d));
+    await page.getByRole('button', { name: 'Export all' }).click();
+    await expect.poll(() => files.length).toBe(2);
+    for (const [i, file] of files.entries()) expect(readFileSync(await file.path()).equals(drawn[i])).toBe(true);
+    expect(await page.evaluate(() => window.changes)).toBe(0);
+});
+
 const settings = (request, body, query = '') => request.post(`/__fake-worker/__settings${query}`, { data: body });
 
 const publish = async (page) => {

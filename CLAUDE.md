@@ -28,7 +28,9 @@ Plain JavaScript, no state library, no UI framework.
 
 ## Layout
 
-- `src/App.jsx`: the editor, its state and the canvas drawing (`renderCanvas`)
+- `src/App.jsx`: the editor and its state
+- `src/drawing/`: draws a slide. `renderSlide` uses only its arguments, no React state or page elements; exports, copies,
+  the preview and publishing each draw on their own canvas. `useSlideCanvas` keeps the visible canvas up to date
 - `src/components/`: preview and publishing (`PostPreview`, `SendPanel`), preset manager
 - `src/utils/socialPosts.js`: thread and caption texts, hashtags, dots, character counting
 - `src/utils/bufferClient.js`, `useSharedBannerPresets.js`: calls to the Worker. The address is in `src/config.js`

@@ -16,7 +16,7 @@ export async function drawCase(page, testCase) {
     const photos = Object.fromEntries([testCase.photo?.file, testCase.background?.file].filter(Boolean).map(f => [f, dataUrl(f)]));
     const png = await page.evaluate(async ({ testCase: c, photos }) => {
         const editor = () => window.__editorTest;
-        // Lets React, layout measurements and any drawing already under way finish: two drawings at once would mix
+        // Lets React and the layout measurements finish
         const settle = async () => {
             for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
         };
@@ -85,8 +85,8 @@ export async function drawCase(page, testCase) {
         slide.blurImagePosition = toScreen(c.background);
         apply();
         await settle();
-        await editor().renderCanvasRef.current(!!c.safeArea);
-        return editor().canvasRef.current.toDataURL('image/png').split(',')[1];
+        const canvas = await editor().drawOpenSlide({ safeArea: !!c.safeArea });
+        return canvas.toDataURL('image/png').split(',')[1];
     }, { testCase, photos });
     return Buffer.from(png, 'base64');
 }

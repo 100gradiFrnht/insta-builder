@@ -1,11 +1,10 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
-import { canvasRGBA } from 'stackblur-canvas';
 import { WORKER_URL } from './config';
 import { ASPECT_RATIOS, OVERLAY_PATHS } from './utils/constants';
-import { transformTextCase } from './utils/textTransform';
-import { parseMarkdown } from './utils/markdown';
-import { parseTextWithEmoji, loadEmojiImage } from './utils/emoji';
+import { loadEmojiImage } from './utils/emoji';
+import { detectPlatform, renderSlide } from './drawing/renderSlide';
+import { useSlideCanvas } from './drawing/useSlideCanvas';
 import { findPresetForText, groupPresets, presetDots } from './utils/bannerPresets';
 import useSharedBannerPresets from './utils/useSharedBannerPresets';
 import BannerPresetManager from './components/BannerPresetManager';
@@ -56,7 +55,6 @@ export default function App() {
                 'custom-1:1': null,
                 'custom-9:16': null
             });
-            const [selectedOverlay] = useState('custom');
             const [overlayColor, setOverlayColor] = useState('white');
             const [textElements, setTextElements] = useState([{
                 id: Date.now(),
@@ -108,7 +106,6 @@ export default function App() {
             // Dotted-list textboxes start each line with the current preset's coloured dots (canvas and posts)
             const currentListDots = presetDots(bannerPresets.find(p => p.id === selectedBannerPreset));
             const currentListDotsKey = currentListDots.join(''); // stable value for effect dependencies
-            const textboxDisplayText = (el) => (el.dotted ? applyListDots(el.text, currentListDots, el.dotFirstLine) : el.text);
             const [moreLink, setMoreLink] = useState('');
             const [previewSlides, setPreviewSlides] = useState(null); // slide snapshots while the post preview is open
             const [photoCredit, setPhotoCredit] = useState('');
@@ -217,17 +214,19 @@ export default function App() {
             const dimensions = ASPECT_RATIOS[aspectRatio];
             const isDesktop = viewportSize.width >= 1024;
             // Desktop: the photo controls column (w-64 + gap) shares the row with the canvas once a photo is loaded
-            const maxCanvasWidthByColumn = isDesktop
-                ? canvasColumnWidth - (baseImage ? 256 + 16 : 0)
-                : Math.min(600, viewportSize.width - 40);
+            const maxCanvasWidthByColumn = (hasPhoto) => (isDesktop
+                ? canvasColumnWidth - (hasPhoto ? 256 + 16 : 0)
+                : Math.min(600, viewportSize.width - 40));
             // On desktop the whole left column fits the window: the canvas gets whatever height the rest of the column
             // (measured) leaves over. 32px = page top padding + space below the sticky card. On mobile ~230px is reserved.
             const maxCanvasHeightByViewport = isDesktop
                 ? Math.max(MIN_CANVAS_HEIGHT, viewportSize.height - canvasColumnChrome - 32)
                 : viewportSize.height - 230;
             const maxCanvasWidthByHeight = maxCanvasHeightByViewport * (dimensions.width / dimensions.height);
-            const maxCanvasWidth = Math.min(maxCanvasWidthByColumn, maxCanvasWidthByHeight);
-            const scale = maxCanvasWidth / dimensions.width;
+            // Picture positions are stored in screen pixels, so every slide needs the scale it is shown at
+            const displayScale = (hasPhoto) => Math.min(maxCanvasWidthByColumn(hasPhoto), maxCanvasWidthByHeight) / dimensions.width;
+            const maxCanvasWidth = Math.min(maxCanvasWidthByColumn(!!baseImage), maxCanvasWidthByHeight);
+            const scale = displayScale(!!baseImage);
             const canvasHeight = dimensions.height * scale;
 
             // Load permanent overlays from predefined paths on mount
@@ -816,761 +815,54 @@ export default function App() {
                 };
             }, []);
 
-            const renderCanvas = async (includeSafeMargins = true) => {
-                const canvas = canvasRef.current;
-                if (!canvas) return;
-
-                const ctx = canvas.getContext('2d');
-                ctx.clearRect(0, 0, dimensions.width, dimensions.height);
-
-                // Detect platform for emoji rendering offsets
-                const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-                const isMacSafari = /Safari/.test(navigator.userAgent) &&
-                                   !/Chrome/.test(navigator.userAgent) &&
-                                   /Mac/.test(navigator.userAgent) &&
-                                   !isIOS;
-
-                // Helper function to render text with emoji support
-                const renderTextWithEmoji = async (text, x, y, fontSize, fontFamily = 'Helvetica Neue') => {
-                    const segments = parseTextWithEmoji(text);
-                    let currentX = x;
-
-                    for (const segment of segments) {
-                        if (segment.type === 'text') {
-                            // Draw regular text
-                            ctx.fillText(segment.content, currentX, y);
-                            currentX += ctx.measureText(segment.content).width;
-                        } else if (segment.type === 'emoji') {
-                            // Draw emoji as Twemoji image
-                            try {
-                                const emojiImg = await loadEmojiImage(segment.codePoint);
-                                // Match emoji size to font size
-                                const emojiSize = fontSize;
-                                // Platform-specific and font-specific offsets
-                                let emojiOffset = 0;
-                                if (isIOS) emojiOffset = 0.15;
-                                else if (isMacSafari) emojiOffset = 0.10;
-                                // Singing Sans specific offset
-                                if (fontFamily === 'Singing Sans') emojiOffset = -0.10;
-                                const emojiY = y + fontSize * emojiOffset;
-                                ctx.drawImage(emojiImg, currentX, emojiY, emojiSize, emojiSize);
-                                currentX += emojiSize + 6; // 6px gap between emojis
-                            } catch (error) {
-                                // Fallback to native emoji if Twemoji fails
-                                ctx.fillText(segment.content, currentX, y);
-                                currentX += ctx.measureText(segment.content).width;
-                            }
-                        }
-                    }
-
-                    return currentX - x; // Return total width
-                };
-
-                // Helper to measure text width including emojis
-                const measureTextWithEmoji = (text, fontSize) => {
-                    const segments = parseTextWithEmoji(text);
-                    let totalWidth = 0;
-
-                    for (const segment of segments) {
-                        if (segment.type === 'text') {
-                            totalWidth += ctx.measureText(segment.content).width;
-                        } else if (segment.type === 'emoji') {
-                            totalWidth += fontSize + 6; // Match rendering: emojiSize + 6px gap
-                        }
-                    }
-
-                    return totalWidth;
-                };
-
-                // Draw blurred background if enabled
-                if (useBlurBackground) {
-                    const blurSourceImage = useBaseImageForBlur ? baseImage : blurImage;
-
-                    if (blurSourceImage) {
-                        const centerX = dimensions.width / 2;
-                        const centerY = dimensions.height / 2;
-                        const blurImgX = blurImagePosition.x / scale;
-                        const blurImgY = blurImagePosition.y / scale;
-
-                        const blurImgAspect = blurSourceImage.width / blurSourceImage.height;
-                        const canvasAspect = dimensions.width / dimensions.height;
-                        let blurDrawWidth = dimensions.width;
-                        let blurDrawHeight = dimensions.height;
-                        if (blurImgAspect > canvasAspect) {
-                            blurDrawWidth = dimensions.height * blurImgAspect;
-                            blurDrawHeight = dimensions.height;
-                        } else {
-                            blurDrawWidth = dimensions.width;
-                            blurDrawHeight = dimensions.width / blurImgAspect;
-                        }
-
-                        const tempCanvas = document.createElement('canvas');
-                        tempCanvas.width = dimensions.width;
-                        tempCanvas.height = dimensions.height;
-                        const tempCtx = tempCanvas.getContext('2d');
-                        tempCtx.save();
-                        tempCtx.translate(centerX + blurImgX, centerY + blurImgY);
-                        tempCtx.rotate((blurImageRotation * Math.PI) / 180);
-                        tempCtx.scale(blurImageScale, blurImageScale);
-                        tempCtx.drawImage(blurSourceImage, -blurDrawWidth / 2, -blurDrawHeight / 2, blurDrawWidth, blurDrawHeight);
-                        tempCtx.restore();
-                        canvasRGBA(tempCanvas, 0, 0, dimensions.width, dimensions.height, blurIntensity);
-                        ctx.drawImage(tempCanvas, 0, 0);
-                    }
-                }
-
-                // Draw base image
-                if (baseImage) {
-                    // Calculate image dimensions to fill canvas
-                    const imgAspect = baseImage.width / baseImage.height;
-                    const canvasAspect = dimensions.width / dimensions.height;
-
-                    let drawWidth = dimensions.width;
-                    let drawHeight = dimensions.height;
-
-                    if (imgAspect > canvasAspect) {
-                        drawWidth = dimensions.height * imgAspect;
-                        drawHeight = dimensions.height;
-                    } else {
-                        drawWidth = dimensions.width;
-                        drawHeight = dimensions.width / imgAspect;
-                    }
-
-                    // Draw main image with transformations
-                    ctx.save();
-
-                    // Center point of canvas
-                    const centerX = dimensions.width / 2;
-                    const centerY = dimensions.height / 2;
-
-                    // Apply position offset (scaled to canvas coordinates)
-                    const imgX = imagePosition.x / scale;
-                    const imgY = imagePosition.y / scale;
-
-                    // Move to center + offset
-                    ctx.translate(centerX + imgX, centerY + imgY);
-
-                    // Apply rotation around the center
-                    ctx.rotate((imageRotation * Math.PI) / 180);
-
-                    // Apply zoom
-                    ctx.scale(imageScale, imageScale);
-
-                    // Draw image centered at origin (which is now at centerX + offset)
-                    ctx.drawImage(baseImage, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
-
-                    ctx.restore();
-                }
-
-                // Draw overlays only if enabled
-                if (showOverlay) {
-                    // Draw selected additional overlay for current aspect ratio
-                    const overlayKey = `${selectedOverlay}-${overlayColor}-${aspectRatio}`;
-                    const currentAdditionalOverlay = additionalOverlays[overlayKey];
-                    if (currentAdditionalOverlay) {
-                        ctx.drawImage(currentAdditionalOverlay, 0, 0, dimensions.width, dimensions.height);
-                    }
-
-                    // Draw permanent overlay for current aspect ratio
-                    const permanentOverlayKey = `${overlayColor}-${aspectRatio}`;
-                    const currentPermanentOverlay = permanentOverlays[permanentOverlayKey];
-                    if (currentPermanentOverlay) {
-                        ctx.drawImage(currentPermanentOverlay, 0, 0, dimensions.width, dimensions.height);
-                    }
-                }
-
-                // Draw text elements (calculate positions from bottom to top with margins)
-                const bottomMargin = aspectRatio === '9:16' ? 106 : 31;
-                const isCustomOverlay = selectedOverlay === 'custom';
-                let currentBottomY = dimensions.height - bottomMargin;
-                const textBoxHeights = [];
-
-                // First pass: calculate all text box heights
-                textElements.forEach((el, index) => {
-                    // Use global settings if not using custom settings
-                    const rawFontSize = el.useCustomSettings ? el.fontSize : globalFontSize;
-                    const fontSize = (typeof rawFontSize === 'number' && !isNaN(rawFontSize) && rawFontSize > 0) ? rawFontSize : 40;
-                    const fontFamily = el.useCustomSettings ? (el.fontFamily || 'Helvetica Neue') : globalFontFamily;
-                    const fontStyle = el.useCustomSettings ? (el.fontStyle || 'normal') : globalFontStyle;
-                    const fontWeight = el.useCustomSettings ? (el.fontWeight || 'normal') : globalFontWeight;
-                    const textCase = el.useCustomSettings ? (el.textCase || 'default') : globalTextCase;
-
-                    // Skip calculation if fontSize is invalid
-                    if (typeof rawFontSize !== 'number' || isNaN(rawFontSize) || rawFontSize <= 0) {
-                        textBoxHeights.push({ height: 0, marginBottom: 0 });
-                        return;
-                    }
-
-                    ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-                    const lineHeight = fontSize * 1.2;
-                    const paddingVertical = 40;
-
-                    const transformTextCase = (text, textCase) => {
-                        if (!textCase || textCase === 'default') return text;
-                        switch (textCase) {
-                            case 'uppercase': return text.toUpperCase();
-                            case 'lowercase': return text.toLowerCase();
-                            case 'capitalize': return text.replace(/\b\w/g, l => l.toUpperCase());
-                            default: return text;
-                        }
-                    };
-
-                    const transformedText = transformTextCase(textboxDisplayText(el), textCase);
-                    const textMargin = 30;
-                    const availableTextWidth = 965 - (textMargin * 2);
-
-                    const wrapText = (text, maxWidth) => {
-                        const paragraphs = text.split('\n');
-                        const allLines = [];
-                        paragraphs.forEach(paragraph => {
-                            if (paragraph.trim() === '') {
-                                allLines.push('');
-                                return;
-                            }
-                            const mdSegs = parseMarkdown(paragraph);
-                            let lineWidth = 0;
-                            let lineHasWords = false;
-                            const flushLine = () => { allLines.push('x'); lineWidth = 0; lineHasWords = false; };
-                            for (const seg of mdSegs) {
-                                const segWeight = seg.bold ? 'bold' : fontWeight;
-                                const segStyle = seg.italic ? 'italic' : fontStyle;
-                                ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
-                                for (const word of seg.text.split(' ')) {
-                                    if (word === '') continue;
-                                    const prefix = lineHasWords ? ' ' : '';
-                                    const w = ctx.measureText(prefix + word).width;
-                                    if (lineHasWords && lineWidth + w > maxWidth) {
-                                        flushLine();
-                                        lineWidth = ctx.measureText(word).width;
-                                        lineHasWords = true;
-                                    } else {
-                                        lineWidth += w;
-                                        lineHasWords = true;
-                                    }
-                                }
-                            }
-                            if (lineHasWords) flushLine();
-                        });
-                        return allLines;
-                    };
-
-                    const lines = wrapText(transformedText, availableTextWidth);
-                    const totalTextHeight = lines.length * lineHeight;
-                    const rectHeight = totalTextHeight + paddingVertical * 2;
-
-                    textBoxHeights.push({
-                        height: rectHeight,
-                        marginBottom: textBoxMargin
-                    });
-                });
-
-                // Second pass: render text elements from bottom to top
-                for (let index = 0; index < textElements.length; index++) {
-                    const el = textElements[index];
-                    // Use global settings if not using custom settings
-                    const rawFontSize = el.useCustomSettings ? el.fontSize : globalFontSize;
-                    const fontSize = (typeof rawFontSize === 'number' && !isNaN(rawFontSize) && rawFontSize > 0) ? rawFontSize : 40;
-                    const fontFamily = el.useCustomSettings ? (el.fontFamily || 'Helvetica Neue') : globalFontFamily;
-                    const fontStyle = el.useCustomSettings ? (el.fontStyle || 'normal') : globalFontStyle;
-                    const fontWeight = el.useCustomSettings ? (el.fontWeight || 'normal') : globalFontWeight;
-                    const textCase = el.useCustomSettings ? (el.textCase || 'default') : globalTextCase;
-                    const textAlign = el.useCustomSettings ? (el.textAlign || 'left') : globalTextAlign;
-                    const justify = el.useCustomSettings ? (el.justify || false) : globalJustify;
-                    const color = el.useCustomSettings ? (el.color || '#ffffff') : globalColor;
-
-                    // Skip rendering if fontSize is invalid
-                    if (typeof rawFontSize !== 'number' || isNaN(rawFontSize) || rawFontSize <= 0) {
-                        continue;
-                    }
-
-                    ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-                    const maxWidth = el.maxWidth || dimensions.width - 100;
-                    const lineHeight = fontSize * 1.2;
-                    const paddingVertical = 40; // Top and bottom padding
-                    const paddingHorizontal = 20; // Left and right padding (for the box itself)
-                    const textMargin = 30; // Margin inside the textbox for text
-
-                    // Text case transformation function
-                    const transformTextCase = (text, textCase) => {
-                        if (!textCase || textCase === 'default') return text;
-
-                        switch (textCase) {
-                            case 'uppercase':
-                                return text.toUpperCase();
-                            case 'lowercase':
-                                return text.toLowerCase();
-                            case 'titlecase':
-                                return text.replace(/\w\S*/g, (word) =>
-                                    word.charAt(0).toUpperCase() + word.substr(1).toLowerCase()
-                                );
-                            case 'sentencecase':
-                                return text.toLowerCase().replace(/(^\s*\w|[.!?]\s+\w)/g, (c) => c.toUpperCase());
-                            default:
-                                return text;
-                        }
-                    };
-
-                    // Apply text case transformation
-                    const transformedText = transformTextCase(textboxDisplayText(el), textCase);
-
-                    const wrapMarkdownSegments = (text, maxWidth) => {
-                        const paragraphs = text.split('\n');
-                        const allLines = [];
-                        paragraphs.forEach(paragraph => {
-                            if (paragraph.trim() === '') {
-                                allLines.push([{ text: '', bold: false, italic: false }]);
-                                return;
-                            }
-                            const mdSegs = parseMarkdown(paragraph);
-                            let lineSegs = [];
-                            let lineWidth = 0;
-                            const flushLine = () => { allLines.push(lineSegs); lineSegs = []; lineWidth = 0; };
-                            for (const seg of mdSegs) {
-                                const segWeight = seg.bold ? 'bold' : fontWeight;
-                                const segStyle = seg.italic ? 'italic' : fontStyle;
-                                ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
-                                for (const word of seg.text.split(' ')) {
-                                    if (word === '') continue;
-                                    const hasContent = lineWidth > 0 || lineSegs.length > 0;
-                                    const prefix = hasContent ? ' ' : '';
-                                    const w = ctx.measureText(prefix + word).width;
-                                    if (hasContent && lineWidth + w > maxWidth) {
-                                        flushLine();
-                                        lineSegs = [{ text: word, bold: seg.bold, italic: seg.italic }];
-                                        lineWidth = ctx.measureText(word).width;
-                                    } else {
-                                        const last = lineSegs[lineSegs.length - 1];
-                                        if (last && last.bold === seg.bold && last.italic === seg.italic) {
-                                            last.text += prefix + word;
-                                        } else {
-                                            lineSegs.push({ text: prefix + word, bold: seg.bold, italic: seg.italic });
-                                        }
-                                        lineWidth += ctx.measureText(prefix + word).width;
-                                    }
-                                }
-                            }
-                            if (lineSegs.length > 0) flushLine();
-                        });
-                        return allLines;
-                    };
-
-                    // Calculate available width for text (textbox width minus margins)
-                    const availableTextWidth = 965 - (textMargin * 2);
-                    const mdLines = wrapMarkdownSegments(transformedText, availableTextWidth);
-
-                    // Calculate text block dimensions
-                    const totalTextHeight = mdLines.length * lineHeight;
-
-                    // Set fixed width to 965px
-                    let textBoxWidth = 965;
-
-                    // Rectangle dimensions
-                    const rectHeight = totalTextHeight + paddingVertical * 2;
-
-                    // Calculate stacked position from bottom to top
-                    const rectX = dimensions.width / 2 - textBoxWidth / 2;
-                    const rectY = currentBottomY - rectHeight;
-
-                    // Update currentBottomY for next textbox (add margin)
-                    currentBottomY = rectY - textBoxMargin;
-
-                    // Draw rectangle with gradient background and rounded corners
-                    ctx.save();
-
-                    const borderRadius = 50;
-
-                    // Create gradient (top to bottom: 55% transparent to black)
-                    const gradient = ctx.createLinearGradient(rectX, rectY, rectX, rectY + rectHeight);
-                    gradient.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
-                    gradient.addColorStop(1, 'rgba(0, 0, 0, 1.0)');
-
-                    // Draw filled rounded rectangle with gradient
-                    ctx.fillStyle = gradient;
-                    ctx.beginPath();
-
-                    // Only the top textbox (last index) should have square top corners with Custom overlay
-                    const isTopTextbox = index === textElements.length - 1;
-                    if (showBanner && isCustomOverlay && isTopTextbox) {
-                        // Square top corners, rounded bottom corners
-                        ctx.moveTo(rectX, rectY);
-                        ctx.lineTo(rectX + textBoxWidth, rectY);
-                        ctx.lineTo(rectX + textBoxWidth, rectY + rectHeight - borderRadius);
-                        ctx.arcTo(rectX + textBoxWidth, rectY + rectHeight, rectX + textBoxWidth - borderRadius, rectY + rectHeight, borderRadius);
-                        ctx.lineTo(rectX + borderRadius, rectY + rectHeight);
-                        ctx.arcTo(rectX, rectY + rectHeight, rectX, rectY + rectHeight - borderRadius, borderRadius);
-                        ctx.lineTo(rectX, rectY);
-                    } else {
-                        // All corners rounded
-                        ctx.moveTo(rectX + borderRadius, rectY);
-                        ctx.lineTo(rectX + textBoxWidth - borderRadius, rectY);
-                        ctx.arcTo(rectX + textBoxWidth, rectY, rectX + textBoxWidth, rectY + borderRadius, borderRadius);
-                        ctx.lineTo(rectX + textBoxWidth, rectY + rectHeight - borderRadius);
-                        ctx.arcTo(rectX + textBoxWidth, rectY + rectHeight, rectX + textBoxWidth - borderRadius, rectY + rectHeight, borderRadius);
-                        ctx.lineTo(rectX + borderRadius, rectY + rectHeight);
-                        ctx.arcTo(rectX, rectY + rectHeight, rectX, rectY + rectHeight - borderRadius, borderRadius);
-                        ctx.lineTo(rectX, rectY + borderRadius);
-                        ctx.arcTo(rectX, rectY, rectX + borderRadius, rectY, borderRadius);
-                    }
-
-                    ctx.closePath();
-                    ctx.fill();
-
-                    // Draw white inside stroke (2px) with rounded corners
-                    ctx.strokeStyle = '#ffffff';
-                    ctx.lineWidth = 2;
-                    const strokeInset = 1;
-                    const innerRadius = borderRadius - strokeInset;
-                    ctx.beginPath();
-
-                    if (showBanner && isCustomOverlay && isTopTextbox) {
-                        // Square top corners, rounded bottom corners
-                        ctx.moveTo(rectX + strokeInset, rectY + strokeInset);
-                        ctx.lineTo(rectX + textBoxWidth - strokeInset, rectY + strokeInset);
-                        ctx.lineTo(rectX + textBoxWidth - strokeInset, rectY + rectHeight - strokeInset - innerRadius);
-                        ctx.arcTo(rectX + textBoxWidth - strokeInset, rectY + rectHeight - strokeInset, rectX + textBoxWidth - strokeInset - innerRadius, rectY + rectHeight - strokeInset, innerRadius);
-                        ctx.lineTo(rectX + strokeInset + innerRadius, rectY + rectHeight - strokeInset);
-                        ctx.arcTo(rectX + strokeInset, rectY + rectHeight - strokeInset, rectX + strokeInset, rectY + rectHeight - strokeInset - innerRadius, innerRadius);
-                        ctx.lineTo(rectX + strokeInset, rectY + strokeInset);
-                    } else {
-                        // All corners rounded
-                        ctx.moveTo(rectX + strokeInset + innerRadius, rectY + strokeInset);
-                        ctx.lineTo(rectX + textBoxWidth - strokeInset - innerRadius, rectY + strokeInset);
-                        ctx.arcTo(rectX + textBoxWidth - strokeInset, rectY + strokeInset, rectX + textBoxWidth - strokeInset, rectY + strokeInset + innerRadius, innerRadius);
-                        ctx.lineTo(rectX + textBoxWidth - strokeInset, rectY + rectHeight - strokeInset - innerRadius);
-                        ctx.arcTo(rectX + textBoxWidth - strokeInset, rectY + rectHeight - strokeInset, rectX + textBoxWidth - strokeInset - innerRadius, rectY + rectHeight - strokeInset, innerRadius);
-                        ctx.lineTo(rectX + strokeInset + innerRadius, rectY + rectHeight - strokeInset);
-                        ctx.arcTo(rectX + strokeInset, rectY + rectHeight - strokeInset, rectX + strokeInset, rectY + rectHeight - strokeInset - innerRadius, innerRadius);
-                        ctx.lineTo(rectX + strokeInset, rectY + strokeInset + innerRadius);
-                        ctx.arcTo(rectX + strokeInset, rectY + strokeInset, rectX + strokeInset + innerRadius, rectY + strokeInset, innerRadius);
-                    }
-
-                    ctx.closePath();
-                    ctx.stroke();
-
-                    ctx.restore();
-
-                    // Draw text on top
-                    ctx.fillStyle = color;
-                    ctx.textBaseline = 'top';
-
-                    // Calculate starting Y position for text (with padding)
-                    const textStartY = rectY + paddingVertical;
-
-                    // Draw lines from top to bottom with markdown support
-                    const renderLines = async () => {
-                        for (let i = 0; i < mdLines.length; i++) {
-                            const lineSegments = mdLines[i];
-                            const lineY = textStartY + (i * lineHeight);
-
-                            // Calculate total line width for alignment (including emojis)
-                            let totalLineWidth = 0;
-                            for (const seg of lineSegments) {
-                                const segWeight = seg.bold ? 'bold' : fontWeight;
-                                const segStyle = seg.italic ? 'italic' : fontStyle;
-                                ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
-                                totalLineWidth += measureTextWithEmoji(seg.text, fontSize);
-                            }
-
-                            // Calculate starting X based on alignment
-                            let startX;
-                            if (textAlign === 'center') {
-                                startX = rectX + textBoxWidth / 2 - totalLineWidth / 2;
-                            } else if (textAlign === 'right') {
-                                startX = rectX + textBoxWidth - textMargin - totalLineWidth;
-                            } else {
-                                startX = rectX + textMargin;
-                            }
-
-                            // Draw each segment with its styling
-                            let currentX = startX;
-                            for (const seg of lineSegments) {
-                                const segWeight = seg.bold ? 'bold' : fontWeight;
-                                const segStyle = seg.italic ? 'italic' : fontStyle;
-                                ctx.font = `${segStyle} ${segWeight} ${fontSize}px ${fontFamily}`;
-                                ctx.textAlign = 'left';
-
-                                const width = await renderTextWithEmoji(seg.text, currentX, lineY, fontSize, fontFamily);
-                                currentX += width;
-                            }
-                        }
-                    };
-
-                    await renderLines();
-                }
-
-                // Draw tag banner on top of the topmost textbox (when Custom overlay is selected)
-                if (showBanner && isCustomOverlay && textElements.length > 0) {
-                    // Validate banner values before rendering
-                    const validBannerFontSize = typeof bannerFontSize === 'number' && !isNaN(bannerFontSize) && bannerFontSize > 0;
-                    const validBannerLetterSpacing = typeof bannerLetterSpacing === 'number' && !isNaN(bannerLetterSpacing);
-                    const validBannerOpacity = typeof bannerOpacity === 'number' && !isNaN(bannerOpacity);
-
-                    if (validBannerFontSize && validBannerLetterSpacing && validBannerOpacity) {
-                        // Get the topmost textbox position (last one rendered)
-                        const topmostIndex = textElements.length - 1;
-
-                        // Calculate the position from the textBoxHeights
-                        let bannerY = dimensions.height - bottomMargin;
-                        for (let i = 0; i < textElements.length; i++) {
-                            bannerY -= textBoxHeights[i].height;
-                            if (i < textElements.length - 1) {
-                                bannerY -= textBoxMargin;
-                            }
-                        }
-
-                        const bannerWidth = 965;
-                        const bannerHeight = 89;
-                        const bannerX = dimensions.width / 2 - bannerWidth / 2;
-                        const bannerTopY = bannerY - bannerHeight + 1;
-
-                        // Draw banner rectangle with color fill and rounded top corners
-                        ctx.save();
-                    const bannerTopRadius = 35.5;
-
-                    // Convert hex color to rgba with opacity
-                    const hexToRgba = (hex, alpha) => {
-                        const r = parseInt(hex.slice(1, 3), 16);
-                        const g = parseInt(hex.slice(3, 5), 16);
-                        const b = parseInt(hex.slice(5, 7), 16);
-                        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-                    };
-
-                    // Draw filled rounded rectangle (rounded top corners, sharp bottom corners)
-                    ctx.fillStyle = hexToRgba(bannerColor, bannerOpacity);
-                    ctx.beginPath();
-                    ctx.moveTo(bannerX + bannerTopRadius, bannerTopY);
-                    ctx.lineTo(bannerX + bannerWidth - bannerTopRadius, bannerTopY);
-                    ctx.arcTo(bannerX + bannerWidth, bannerTopY, bannerX + bannerWidth, bannerTopY + bannerTopRadius, bannerTopRadius);
-                    ctx.lineTo(bannerX + bannerWidth, bannerTopY + bannerHeight);
-                    ctx.lineTo(bannerX, bannerTopY + bannerHeight);
-                    ctx.lineTo(bannerX, bannerTopY + bannerTopRadius);
-                    ctx.arcTo(bannerX, bannerTopY, bannerX + bannerTopRadius, bannerTopY, bannerTopRadius);
-                    ctx.closePath();
-                    ctx.fill();
-
-                    // Draw 2px white inside stroke (same as text boxes)
-                    ctx.strokeStyle = '#ffffff';
-                    ctx.lineWidth = 2;
-                    const bannerStrokeInset = 1;
-                    const bannerInnerRadius = bannerTopRadius - bannerStrokeInset;
-                    ctx.beginPath();
-                    ctx.moveTo(bannerX + bannerStrokeInset + bannerInnerRadius, bannerTopY + bannerStrokeInset);
-                    ctx.lineTo(bannerX + bannerWidth - bannerStrokeInset - bannerInnerRadius, bannerTopY + bannerStrokeInset);
-                    ctx.arcTo(bannerX + bannerWidth - bannerStrokeInset, bannerTopY + bannerStrokeInset, bannerX + bannerWidth - bannerStrokeInset, bannerTopY + bannerStrokeInset + bannerInnerRadius, bannerInnerRadius);
-                    ctx.lineTo(bannerX + bannerWidth - bannerStrokeInset, bannerTopY + bannerHeight);
-                    ctx.lineTo(bannerX + bannerStrokeInset, bannerTopY + bannerHeight);
-                    ctx.lineTo(bannerX + bannerStrokeInset, bannerTopY + bannerStrokeInset + bannerInnerRadius);
-                    ctx.arcTo(bannerX + bannerStrokeInset, bannerTopY + bannerStrokeInset, bannerX + bannerStrokeInset + bannerInnerRadius, bannerTopY + bannerStrokeInset, bannerInnerRadius);
-                    ctx.closePath();
-                    ctx.stroke();
-
-                    // Apply text case transformation
-                    const transformBannerText = (text) => {
-                        switch (bannerTextCase) {
-                            case 'uppercase': return text.toUpperCase();
-                            case 'lowercase': return text.toLowerCase();
-                            case 'titlecase': return text.replace(/\w\S*/g, (word) => word.charAt(0).toUpperCase() + word.substr(1).toLowerCase());
-                            case 'sentencecase': return text.toLowerCase().replace(/(^\s*\w|[.!?]\s+\w)/g, (c) => c.toUpperCase());
-                            default: return text;
-                        }
-                    };
-
-                    const displayText = transformBannerText(bannerText);
-
-                    // Draw banner text with letter spacing and emoji support
-                    ctx.fillStyle = '#ffffff';
-                    ctx.font = `${bannerFontStyle} ${bannerFontWeight} ${bannerFontSize}px ${bannerFontFamily}`;
-                    ctx.textBaseline = 'middle';
-
-                    // Parse text for emojis
-                    const bannerSegments = parseTextWithEmoji(displayText);
-                    const letterSpacingPx = bannerFontSize * bannerLetterSpacing;
-
-                    // Calculate widths for each segment
-                    const segmentWidths = [];
-                    let totalTextWidth = 0;
-                    for (const seg of bannerSegments) {
-                        if (seg.type === 'text') {
-                            // Split text into characters for letter spacing
-                            const chars = seg.content.split('');
-                            const charWidths = chars.map(char => ctx.measureText(char).width);
-                            const segWidth = charWidths.reduce((sum, w) => sum + w, 0) + (letterSpacingPx * (chars.length - 1));
-                            segmentWidths.push({ type: 'text', chars, charWidths, width: segWidth });
-                            totalTextWidth += segWidth;
-                        } else {
-                            // Emoji
-                            const emojiWidth = bannerFontSize;
-                            segmentWidths.push({ type: 'emoji', codePoint: seg.codePoint, width: emojiWidth });
-                            totalTextWidth += emojiWidth + letterSpacingPx;
-                        }
-                    }
-
-                    // Calculate starting X based on alignment (using same 30px padding as textboxes)
-                    const bannerTextMargin = 30;
-                    let textX;
-                    if (bannerTextAlign === 'center') {
-                        textX = bannerX + (bannerWidth / 2) - (totalTextWidth / 2);
-                    } else if (bannerTextAlign === 'right') {
-                        textX = bannerX + bannerWidth - bannerTextMargin - totalTextWidth;
-                    } else {
-                        textX = bannerX + bannerTextMargin;
-                    }
-
-                    const textY = bannerTopY + (bannerHeight / 2);
-
-                    // Draw each segment with custom letter spacing
-                    const renderBannerText = async () => {
-                        let currentX = textX;
-                        for (const seg of segmentWidths) {
-                            if (seg.type === 'text') {
-                                // Draw characters with letter spacing
-                                for (let i = 0; i < seg.chars.length; i++) {
-                                    ctx.fillText(seg.chars[i], currentX, textY);
-                                    currentX += seg.charWidths[i] + letterSpacingPx;
-                                }
-                            } else {
-                                // Draw emoji
-                                try {
-                                    const emojiImg = await loadEmojiImage(seg.codePoint);
-                                    const emojiSize = bannerFontSize;
-                                    // Banner uses textBaseline 'middle', so center the emoji vertically
-                                    // Singing Sans specific offset
-                                    let bannerEmojiOffset = 0;
-                                    if (bannerFontFamily === 'Singing Sans') bannerEmojiOffset = -0.10;
-                                    const bannerEmojiY = textY - emojiSize / 2 + bannerFontSize * bannerEmojiOffset;
-                                    ctx.drawImage(emojiImg, currentX, bannerEmojiY, emojiSize, emojiSize);
-                                    currentX += emojiSize + letterSpacingPx;
-                                } catch (error) {
-                                    // Skip on error
-                                    currentX += seg.width + letterSpacingPx;
-                                }
-                            }
-                        }
-                    };
-
-                    await renderBannerText();
-
-                    ctx.restore();
-                    }
-                }
-
-                // Draw photo credit rotated vertically along the left edge
-                if (photoCredit.trim()) {
-                    ctx.save();
-                    ctx.globalAlpha = 0.5;
-                    ctx.fillStyle = '#ffffff';
-                    ctx.font = '400 20px Inter, sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.translate(15, dimensions.height / 2);
-                    ctx.rotate(-Math.PI / 2);
-                    ctx.fillText(photoCredit, 0, 0);
-                    ctx.restore();
-                }
-
-                // Draw 3:4 safe area centered on all aspect ratios if enabled (only for display, not export)
-                // This is drawn LAST so it overlays everything
-                if (showSafeMargins && includeSafeMargins) {
-                    ctx.save();
-
-                    // 3:4 safe area (1080x1440) - centered on the canvas
-                    // Scale to fit within canvas if necessary
-                    const targetRatio = 3 / 4; // width/height for 3:4
-                    const canvasRatio = dimensions.width / dimensions.height;
-
-                    let safeWidth, safeHeight, marginLeft, marginTop;
-
-                    if (canvasRatio > targetRatio) {
-                        // Canvas is wider than 3:4, fit by height
-                        safeHeight = dimensions.height;
-                        safeWidth = safeHeight * targetRatio;
-                        marginLeft = (dimensions.width - safeWidth) / 2;
-                        marginTop = 0;
-                    } else {
-                        // Canvas is taller than 3:4, fit by width
-                        safeWidth = dimensions.width;
-                        safeHeight = safeWidth / targetRatio;
-                        marginLeft = 0;
-                        marginTop = (dimensions.height - safeHeight) / 2;
-                    }
-
-                    // Draw semi-transparent black overlay on areas outside safe area
-                    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-
-                    // Top area (if any)
-                    if (marginTop > 0) {
-                        ctx.fillRect(0, 0, dimensions.width, marginTop);
-                    }
-
-                    // Bottom area (if any)
-                    if (marginTop + safeHeight < dimensions.height) {
-                        ctx.fillRect(0, marginTop + safeHeight, dimensions.width, dimensions.height - (marginTop + safeHeight));
-                    }
-
-                    // Left area (if any)
-                    if (marginLeft > 0) {
-                        ctx.fillRect(0, 0, marginLeft, dimensions.height);
-                    }
-
-                    // Right area (if any)
-                    if (marginLeft + safeWidth < dimensions.width) {
-                        ctx.fillRect(marginLeft + safeWidth, 0, dimensions.width - (marginLeft + safeWidth), dimensions.height);
-                    }
-
-                    // Draw red dashed border around safe area
-                    ctx.strokeStyle = '#ff0000';
-                    ctx.lineWidth = 3;
-                    ctx.setLineDash([10, 5]);
-                    ctx.strokeRect(marginLeft, marginTop, safeWidth, safeHeight);
-
-                    // Add label with background for better visibility
-                    ctx.setLineDash([]);
-                    ctx.font = 'bold 24px Arial';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-
-                    const labelText = '3:4 Safe Area';
-                    const textMetrics = ctx.measureText(labelText);
-                    const textWidth = textMetrics.width;
-                    const textHeight = 24; // font size
-                    const padding = 8;
-
-                    // Calculate label position (center of background box)
-                    const labelY = marginTop > 30 ? marginTop - 20 : marginTop + 20;
-
-                    // Draw background rectangle
-                    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-                    ctx.fillRect(
-                        dimensions.width / 2 - textWidth / 2 - padding,
-                        labelY - textHeight / 2 - padding,
-                        textWidth + padding * 2,
-                        textHeight + padding * 2
-                    );
-
-                    // Draw white text on top (centered in the box)
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillText(labelText, dimensions.width / 2, labelY);
-
-                    ctx.restore();
-                }
+            // What renderSlide needs to draw a slide with the current settings
+            const drawingOf = (slide, options) => {
+                const slideScale = displayScale(!!slide.baseImage);
+                const toCanvasUnits = ({ x, y }) => ({ x: x / slideScale, y: y / slideScale });
+                return [
+                    {
+                        size: aspectRatio,
+                        textBoxMargin,
+                        textStyle: {
+                            fontSize: globalFontSize, color: globalColor, fontFamily: globalFontFamily,
+                            fontWeight: globalFontWeight, fontStyle: globalFontStyle, textAlign: globalTextAlign,
+                            textCase: globalTextCase,
+                        },
+                    },
+                    {
+                        ...slide,
+                        imagePosition: toCanvasUnits(slide.imagePosition),
+                        blurImagePosition: toCanvasUnits(slide.blurImagePosition),
+                        listDots: presetDots(bannerPresets.find(p => p.id === slide.selectedBannerPreset)),
+                    },
+                    { additionalOverlays, permanentOverlays, loadEmoji: loadEmojiImage, createCanvas: () => document.createElement('canvas') },
+                    { platform: detectPlatform(navigator.userAgent), ...options },
+                ];
             };
+
+            // Draws any slide on its own canvas, for exporting, copying, the preview and publishing
+            const drawSlide = async (slide, options) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = dimensions.width;
+                canvas.height = dimensions.height;
+                await renderSlide(canvas.getContext('2d'), ...drawingOf(slide, options));
+                return canvas;
+            };
+
+            const redrawCanvas = useSlideCanvas(canvasRef, () => drawingOf(captureSlide(), { safeArea: showSafeMargins }));
 
             useEffect(() => {
                 if (fontsLoaded) {
-                    renderCanvas().catch(err => console.error('Render error:', err));
+                    redrawCanvas().catch(err => console.error('Render error:', err));
                 }
-            }, [baseImage, permanentOverlays, selectedOverlay, textElements, imageScale, imagePosition, imageRotation, aspectRatio, additionalOverlays, showSafeMargins, useBlurBackground, blurIntensity, blurImage, useBaseImageForBlur, blurImageScale, blurImagePosition, blurImageRotation, textBoxMargin, globalFontSize, globalColor, globalFontFamily, globalFontWeight, globalFontStyle, globalTextAlign, globalJustify, globalTextCase, bannerText, bannerLetterSpacing, bannerColor, bannerFontSize, bannerFontFamily, bannerFontWeight, bannerFontStyle, bannerTextAlign, bannerTextCase, bannerOpacity, showBanner, showOverlay, photoCredit, fontsLoaded, currentListDotsKey]);
-
-            // Always points to the latest renderCanvas — used by exportAllSlides
-            const renderCanvasRef = useRef(renderCanvas);
-            useLayoutEffect(() => { renderCanvasRef.current = renderCanvas; });
+            }, [baseImage, permanentOverlays, textElements, imageScale, imagePosition, imageRotation, aspectRatio, additionalOverlays, showSafeMargins, useBlurBackground, blurIntensity, blurImage, useBaseImageForBlur, blurImageScale, blurImagePosition, blurImageRotation, textBoxMargin, globalFontSize, globalColor, globalFontFamily, globalFontWeight, globalFontStyle, globalTextAlign, globalJustify, globalTextCase, bannerText, bannerLetterSpacing, bannerColor, bannerFontSize, bannerFontFamily, bannerFontWeight, bannerFontStyle, bannerTextAlign, bannerTextCase, bannerOpacity, showBanner, showOverlay, photoCredit, fontsLoaded, currentListDotsKey]);
 
             // Development only: lets the reference-picture tests load a slide and draw it once (tests/e2e/editor.js).
             // Production builds drop this block.
             useLayoutEffect(() => {
                 if (!import.meta.env.DEV) return;
                 window.__editorTest = {
-                    canvasRef, renderCanvasRef, scale, flushSync, defaultSlide, restoreSlide, setAspectRatio,
+                    drawOpenSlide: (options) => drawSlide(captureSlide(), options), scale, flushSync, defaultSlide, restoreSlide, setAspectRatio,
                     setTextBoxMargin, setShowSafeMargins, setGlobalFontSize, setGlobalColor, setGlobalFontFamily,
                     setGlobalFontWeight, setGlobalFontStyle, setGlobalTextAlign, setGlobalJustify, setGlobalTextCase,
                     ready: fontsLoaded
@@ -1593,97 +885,47 @@ export default function App() {
                         maxWidth: dimensions.width - 100
                     };
                 }));
-            }, [aspectRatio, selectedOverlay, overlayColor]);
+            }, [aspectRatio, overlayColor]);
+
+            const canvasToBlob = (canvas, type = 'image/png', quality = 1.0) => new Promise((resolve, reject) => {
+                canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Failed to create blob from canvas'))), type, quality);
+            });
+
+            const downloadBlob = (blob, name) => {
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.download = name;
+                link.href = url;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                setTimeout(() => URL.revokeObjectURL(url), 100);
+            };
 
             const exportImage = async () => {
-                console.log('📸 EXPORT BUTTON CLICKED - React handler fired!');
-                const canvas = canvasRef.current;
-                if (!canvas) {
-                    console.log('❌ Canvas not ready');
-                    alert('Canvas not ready. Please try again.');
-                    return;
-                }
-                console.log('✅ Starting export...');
-
                 try {
-                    // Re-render canvas without safe margins for export
-                    await renderCanvas(false);
-
-                    // Get blob from canvas
-                    const blob = await new Promise((resolve, reject) => {
-                        canvas.toBlob((blob) => {
-                            if (blob) {
-                                resolve(blob);
-                            } else {
-                                reject(new Error('Failed to create blob from canvas'));
-                            }
-                        }, 'image/png');
-                    });
-
-                    // Create download using anchor tag
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.download = `instagram-${aspectRatio}-${Date.now()}.png`;
-                    link.href = url;
-                    link.style.display = 'none';
-                    document.body.appendChild(link);
-                    link.click();
-
-                    // Clean up
-                    setTimeout(() => {
-                        document.body.removeChild(link);
-                        URL.revokeObjectURL(url);
-                    }, 100);
-
-                    // Re-render with safe margins for display
-                    await renderCanvas(true);
+                    const blob = await canvasToBlob(await drawSlide(captureSlide()));
+                    downloadBlob(blob, `instagram-${aspectRatio}-${Date.now()}.png`);
                 } catch (error) {
                     console.error('Export error:', error);
                     alert('Failed to export image. Error: ' + error.message);
-                    // Re-render with safe margins even on error
-                    await renderCanvas(true);
                 }
             };
 
-            // Renders every slide (with overlays, no safe margins) to a blob, then restores the slide being edited
-            const renderAllSlides = async (type = 'image/png', quality = 1.0) => {
-                const savedSlides = [...slides];
-                savedSlides[currentSlideIdx] = captureSlide();
-                const savedIdx = currentSlideIdx;
+            // All slides, with the open one as it is now
+            const allSlides = () => slides.map((slide, i) => (i === currentSlideIdx ? captureSlide() : slide));
+
+            const renderAllSlides = async (type, quality) => {
                 const blobs = [];
-                try {
-                    for (let i = 0; i < savedSlides.length; i++) {
-                        flushSync(() => {
-                            restoreSlide(savedSlides[i]);
-                            setCurrentSlideIdx(i);
-                        });
-                        await renderCanvasRef.current(false);
-                        blobs.push(await new Promise((resolve, reject) => {
-                            canvasRef.current.toBlob(blob => (blob ? resolve(blob) : reject(new Error('toBlob failed'))), type, quality);
-                        }));
-                    }
-                    return blobs;
-                } finally {
-                    flushSync(() => {
-                        restoreSlide(savedSlides[savedIdx]);
-                        setCurrentSlideIdx(savedIdx);
-                    });
-                    await renderCanvasRef.current(true);
-                }
+                for (const slide of allSlides()) blobs.push(await canvasToBlob(await drawSlide(slide), type, quality));
+                return blobs;
             };
 
             const exportAllSlides = async () => {
                 try {
                     const blobs = await renderAllSlides();
                     for (let i = 0; i < blobs.length; i++) {
-                        const url = URL.createObjectURL(blobs[i]);
-                        const link = document.createElement('a');
-                        link.download = `slide-${i + 1}-${Date.now()}.png`;
-                        link.href = url;
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                        setTimeout(() => URL.revokeObjectURL(url), 100);
+                        downloadBlob(blobs[i], `slide-${i + 1}-${Date.now()}.png`);
                         await new Promise(r => setTimeout(r, 300));
                     }
                 } catch (error) {
@@ -1692,32 +934,12 @@ export default function App() {
             };
 
             const openPostPreview = () => {
-                const snapshot = [...slides];
-                snapshot[currentSlideIdx] = captureSlide();
-                setPreviewSlides(snapshot);
+                setPreviewSlides(allSlides());
             };
 
             const copyImage = async () => {
-                const canvas = canvasRef.current;
-                if (!canvas) {
-                    alert('Canvas not ready. Please try again.');
-                    return;
-                }
-
                 try {
-                    // Re-render canvas without safe margins for copy/share
-                    await renderCanvas(false);
-
-                    // Get blob from canvas
-                    const blob = await new Promise((resolve, reject) => {
-                        canvas.toBlob((blob) => {
-                            if (blob) {
-                                resolve(blob);
-                            } else {
-                                reject(new Error('Failed to create blob from canvas'));
-                            }
-                        }, 'image/png', 1.0);
-                    });
+                    const blob = await canvasToBlob(await drawSlide(captureSlide()));
 
                     // Check if we're on mobile and Share API is available
                     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
@@ -1736,18 +958,9 @@ export default function App() {
                         alert('Image copied to clipboard!');
                     } else {
                         // Fallback: download the image
-                        const dataUrl = canvas.toDataURL('image/png');
-                        const link = document.createElement('a');
-                        link.download = `instagram-${aspectRatio}-${Date.now()}.png`;
-                        link.href = dataUrl;
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
+                        downloadBlob(blob, `instagram-${aspectRatio}-${Date.now()}.png`);
                         alert('Image downloaded.');
                     }
-
-                    // Re-render with safe margins for display
-                    await renderCanvas(true);
                 } catch (error) {
                     console.error('Copy/Share error:', error);
 
@@ -1757,9 +970,6 @@ export default function App() {
                     } else {
                         alert('Failed to share/copy image. Error: ' + error.message);
                     }
-
-                    // Re-render with safe margins even on error
-                    await renderCanvas(true);
                 }
             };
 
