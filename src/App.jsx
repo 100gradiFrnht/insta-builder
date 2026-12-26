@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasRGBA } from 'stackblur-canvas';
+import { WORKER_URL } from './config';
 import { ASPECT_RATIOS, OVERLAY_PATHS } from './utils/constants';
 import { transformTextCase } from './utils/textTransform';
 import { parseMarkdown } from './utils/markdown';
@@ -15,8 +16,6 @@ import { extractMoreLink, countX, stripMarkdown, applyListDots } from './utils/s
 // X allows 280; the emoji (2) and space (1) added in front of each post leave 277 for the textbox itself
 const TEXTBOX_CHAR_LIMIT = 277;
 const MIN_CANVAS_HEIGHT = 320; // below this the preview gets too small to edit; the page scrolls instead
-
-const CORS_PROXY = 'https://escdiscord-cors-proxy.100gradifrnht.workers.dev';
 
 const defaultSlide = () => ({
     baseImage: null, imageScale: 1,
@@ -429,7 +428,7 @@ export default function App() {
 
             // Fetches an external image via CORS proxy so the canvas is never tainted.
             const loadExternalImage = (url) => {
-                const proxied = `${CORS_PROXY}?url=${encodeURIComponent(url)}`;
+                const proxied = `${WORKER_URL}?url=${encodeURIComponent(url)}`;
                 return fetch(proxied)
                     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob(); })
                     .then(blob => new Promise((resolve, reject) => {
@@ -1565,6 +1564,20 @@ export default function App() {
             // Always points to the latest renderCanvas — used by exportAllSlides
             const renderCanvasRef = useRef(renderCanvas);
             useLayoutEffect(() => { renderCanvasRef.current = renderCanvas; });
+
+            // Development only: lets the reference-picture tests load a slide and draw it once (tests/e2e/editor.js).
+            // Production builds drop this block.
+            useLayoutEffect(() => {
+                if (!import.meta.env.DEV) return;
+                window.__editorTest = {
+                    canvasRef, renderCanvasRef, scale, flushSync, defaultSlide, restoreSlide, setAspectRatio,
+                    setTextBoxMargin, setShowSafeMargins, setGlobalFontSize, setGlobalColor, setGlobalFontFamily,
+                    setGlobalFontWeight, setGlobalFontStyle, setGlobalTextAlign, setGlobalJustify, setGlobalTextCase,
+                    ready: fontsLoaded
+                        && Object.keys(PERMANENT_OVERLAY_PATHS).every(key => permanentOverlays[key])
+                        && Object.keys(OVERLAY_PATHS).every(key => additionalOverlays[key]),
+                };
+            });
 
             // Reposition text elements when aspect ratio changes
             useEffect(() => {

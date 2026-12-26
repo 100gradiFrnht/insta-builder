@@ -1,0 +1,55 @@
+# escdiscord
+
+A React 18 + Vite app that draws Instagram, X and Bluesky slides on a canvas for a Eurovision community and publishes
+them through Buffer. A Cloudflare Worker in `worker/` stores shared presets, hosts pictures and talks to Buffer.
+Plain JavaScript, no state library, no UI framework.
+
+## Safety
+
+- The live Worker holds the team's data. `PUT /presets` changes everyone's presets without a password, and
+  `POST /buffer/send` publishes real posts. Never call either on the live Worker.
+- `npm run dev` and all tests use a fake Worker. Production builds use the live one, **including `npm run preview`**.
+- Never ask for, print, log or commit the posting password or the Buffer key.
+- A push to `main` deploys the live site. Do not commit, push, merge, run `npm run deploy` or deploy the Worker unless
+  asked. The Worker must keep working with the site that is live.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | The app with the fake Worker. Posting password: `test` |
+| `npm test` | All tests |
+| `npm run test:unit` | Vitest: post texts and the fake Worker |
+| `npm run test:e2e` | Playwright: reference pictures, export and publishing |
+| `npm run test:e2e:update` | Saves new reference pictures. Only for a change that is meant to look different |
+| `npx playwright install chromium` | Needed once per computer, and after updating Playwright |
+
+`VITE_WORKER_URL` overrides the Worker address.
+
+## Layout
+
+- `src/App.jsx`: the editor, its state and the canvas drawing (`renderCanvas`)
+- `src/components/`: preview and publishing (`PostPreview`, `SendPanel`), preset manager
+- `src/utils/socialPosts.js`: thread and caption texts, hashtags, dots, character counting
+- `src/utils/bufferClient.js`, `useSharedBannerPresets.js`: calls to the Worker. The address is in `src/config.js`
+- `worker/`: the Worker. `cors-proxy.js` routes to `presets.js` and `buffer.js`
+- `dev/fake-worker.js`: runs the code in `worker/` with in-memory storage and a pretend Buffer
+- `tests/e2e/cases.js`: every slide with a reference picture, in canvas units. `editor.js` loads a case into the app;
+  when the app's data changes, change `editor.js` and keep the cases and pictures
+
+## Fake Worker
+
+Make a channel fail, while `npm run dev` is running:
+
+```bash
+curl -X POST localhost:5173/__fake-worker/__settings -d '{"instagram": "rejected"}'
+```
+
+Values: `ok`, `rejected`, `disconnected`, `publish-error` (accepted by Buffer, then not published). Channels:
+`twitter`, `bluesky`, `instagram`. `POST /__fake-worker/__settings?reset` starts over.
+
+## Reference pictures
+
+Compared pixel by pixel, and saved per operating system because each draws text differently. Only macOS pictures exist.
+Tests run without internet: emoji and fonts come from `tests/e2e/fixtures`. A case with a new emoji needs its Twemoji
+picture there.

@@ -4,3 +4,5 @@ node_modules
 dist
 *.log
 .wrangler
+test-results
+playwright-report

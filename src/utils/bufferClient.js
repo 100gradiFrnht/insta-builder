@@ -1,4 +1,4 @@
-const WORKER_URL = 'https://escdiscord-cors-proxy.100gradifrnht.workers.dev';
+import { WORKER_URL } from '../config';
 
 export const MAX_SCHEDULE_DAYS = 28;
 // Bluesky rejects images over ~1 MB, so thread images are compressed below this

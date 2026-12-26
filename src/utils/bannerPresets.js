@@ -1,3 +1,5 @@
+import { WORKER_URL } from '../config';
+
 // Banner tag presets. `match` is the leading emoji in an imported post that auto-selects the preset.
 // The 'custom' preset is the fallback and cannot be deleted.
 export const DEFAULT_BANNER_PRESETS = [
@@ -193,4 +195,4 @@ export const makePresetId = (name, existing) => {
     return id;
 };
 
-export const PRESETS_API = 'https://escdiscord-cors-proxy.100gradifrnht.workers.dev/presets';
+export const PRESETS_API = `${WORKER_URL}/presets`;
