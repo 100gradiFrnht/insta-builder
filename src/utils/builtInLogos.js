@@ -1,6 +1,8 @@
-// The official Eurovision logos that come with the app, in public/logos. Everyone always has them, and they are not
-// part of the team's own list. Each has a white and a dark blue version: <id>-white.webp and <id>-blue.webp.
+// The official logos that come with the app, in public/logos. Everyone always has them, and they are not part of the
+// team's own list. Most have a version for dark and one for light backgrounds: <id>-white.webp and <id>-blue.webp, which
+// is dark blue, or black for national finals. Finals with only one version are called final-<country>.webp.
 export const BUILT_IN = 'built-in:';
+export const NATIONAL_FINALS = 'National finals'; // the team's own can be in this group too
 export const COUNTRY_GROUPS = ['Eurovision by country', 'Junior Eurovision by country', 'Country hearts'];
 export const HEARTS = COUNTRY_GROUPS[2];
 export const BUILT_IN_GROUPS = ['United by Music', ...COUNTRY_GROUPS];
@@ -21,11 +23,23 @@ const both = (id, name, group, flag = '', colors = ['white', 'blue']) => colors.
     id: `${id}-${color}`, name, group, flag, color, scale: 1, file: { id: `${BUILT_IN}${id}-${color}.webp` },
 }));
 
+// By country, in alphabetical order. `true`: there is a dark version too
+const FINALS = [
+    ['🇦🇱', 'albania', 'Festivali i Këngës 65'], ['🇭🇷', 'croatia', 'Dora'], ['🇩🇰', 'denmark', 'Dansk Melodi Grand Prix 2027', true], ['🇪🇪', 'estonia', 'Eesti Laul 2027', true],
+    ['🇫🇮', 'finland', 'UMK', true], ['🇬🇷', 'greece', 'Sing for Greece 2027', true], ['🇮🇸', 'iceland', 'Söngvakeppnin'], ['🇮🇹', 'italy', 'Sanremo 2027', true], ['🇱🇻', 'latvia', 'Supernova 2027', true],
+    ['🇱🇹', 'lithuania', 'Eurovizija.LT', true], ['🇱🇺', 'luxembourg', 'Luxembourg Song Contest', true], ['🇲🇹', 'malta', 'Malta Eurovision Song Contest'],
+    ['🇳🇴', 'norway', 'Melodi Grand Prix'], ['🇵🇹', 'portugal', 'Festival da Canção 2027', true], ['🇸🇲', 'san-marino', 'San Marino Song Contest 2027', true],
+    ['🇷🇸', 'serbia', 'Pesma za Evroviziju', true], ['🇪🇸', 'spain', 'Benidorm Fest 2027', true], ['🇸🇪', 'sweden', 'Melodifestivalen'], ['🇺🇦', 'ukraine', 'Vidbir 2027'],
+];
+
 export const BUILT_IN_LOGOS = [
     ...both('eurovision-2027', 'Eurovision 2027', 'Eurovision'),
     ...both('eurovision', 'Eurovision', 'Eurovision'),
     ...both('junior', 'Junior Eurovision', 'Eurovision'),
     ...both('heart', 'Heart', 'Eurovision'),
+    // Without a dark version they have no colour, and are listed whichever colour is picked
+    ...FINALS.flatMap(([flag, country, name, dark]) => (dark ? both(`final-${country}`, name, NATIONAL_FINALS, flag)
+        : [{ id: `final-${country}`, name, group: NATIONAL_FINALS, flag, scale: 1, file: { id: `${BUILT_IN}final-${country}.webp` } }])),
     ...both('united-headline', 'One line', 'United by Music'),
     ...both('united-stacked-magenta', 'Two lines, pink', 'United by Music'),
     ...both('united-stacked-blue', 'Two lines, blue', 'United by Music', '', ['white']),
@@ -38,5 +52,5 @@ export const BUILT_IN_LOGOS = [
 
 // The same logo in the other colour, if there is one
 export const inColor = (logo, color) => BUILT_IN_LOGOS.find(l => l.id === logo.id.replace(/-(white|blue)$/, `-${color}`));
-// Dark blue logos need a light background to be seen
+// Dark logos need a light background to be seen
 export const isDarkLogo = (id) => BUILT_IN_LOGOS.some(l => l.id === id && l.color === 'blue');

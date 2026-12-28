@@ -15,7 +15,7 @@ import { useToast } from '../ui/Toast';
 import { GroupSelect, SearchField, SharedNotice, SyncStatus } from '../presets/PresetManager';
 import { PasswordDialog } from '../publish/PasswordDialog';
 
-const SIZE = { min: 0.5, max: 1.5 };
+const SIZE = { min: 0.5, max: 1 }; // 100% is as tall as our logo. Wide logos can be made larger in a post
 const ACCEPT = '.svg,.png,.webp,image/svg+xml,image/png,image/webp';
 const pickFiles = (onFiles, multiple) => {
     const input = Object.assign(document.createElement('input'), { type: 'file', accept: ACCEPT, multiple, hidden: true });
@@ -108,7 +108,7 @@ function Choose({ logos, selected, setSelected, onUse, onAdd, onManage, onClose,
             <div className="space-y-4">
                 <div className="flex max-lg:flex-col gap-3">
                     <SearchField label="Search logos" value={query} onChange={setQuery} />
-                    <Segmented label="Colour of the official logos" value={color} onChange={changeColor} options={[{ value: 'white', label: 'White' }, { value: 'blue', label: 'Dark blue' }]} className="lg:w-52 shrink-0" />
+                    <Segmented label="Colour of the official logos" value={color} onChange={changeColor} options={[{ value: 'white', label: 'White' }, { value: 'blue', label: 'Dark' }]} className="lg:w-52 shrink-0" />
                 </div>
                 {own && !query && <section><h3 className="mb-2 font-semibold">In this post</h3><div className={grid}>{card(own)}</div></section>}
                 {groups.map(([group, list]) => {
@@ -122,7 +122,7 @@ function Choose({ logos, selected, setSelected, onUse, onAdd, onManage, onClose,
                             <div className="flex flex-wrap gap-2">
                                 {byFlag.map(([flag, options]) => {
                                     const on = options.some(l => l.id === selected);
-                                    if (options.length === 1) return <button key={flag} type="button" aria-pressed={on} aria-label={options[0].color ? options[0].name : `${options[0].name}, ${countryName(flag)}`} title={options[0].name} onClick={() => setSelected(options[0].id)} className={flagClass(on, options[0].color === 'blue' && group === HEARTS)}>{group === HEARTS ? <img src={logoUrl(options[0])} alt="" loading="lazy" className="mx-auto h-8" /> : flag}</button>;
+                                    if (options.length === 1) return <button key={flag} type="button" aria-pressed={on} aria-label={group === NATIONAL_FINALS ? `${options[0].name}, ${countryName(flag)}` : options[0].name} title={options[0].name} onClick={() => setSelected(options[0].id)} className={flagClass(on, options[0].color === 'blue' && group === HEARTS)}>{group === HEARTS ? <img src={logoUrl(options[0])} alt="" loading="lazy" className="mx-auto h-8" /> : flag}</button>;
                                     return <Menu key={flag} width={240} items={options.map(l => ({ label: l.name, checked: l.id === selected, onSelect: () => setSelected(l.id) }))} trigger={props => <button type="button" aria-label={`${countryName(flag)}: ${options.length} logos`} title={options.map(l => l.name).join(', ')} className={flagClass(on)} {...props}>{flag}</button>} />;
                                 })}
                             </div>
@@ -325,7 +325,7 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
                     {editing.group === NATIONAL_FINALS && <Field label="Flag"><FlagPicker value={editing.flag} onChange={flag => set({ flag })} /></Field>}
                 </div>
             </div>
-            <Slider label="Usual size" {...SIZE} step={0.01} value={editing.scale} display={`${Math.round(editing.scale * 100)}%`} onChange={scale => set({ scale })} />
+            <Slider label="Usual size" {...SIZE} step={0.01} value={Math.min(editing.scale, 1)} display={`${Math.round(Math.min(editing.scale, 1) * 100)}%`} onChange={scale => set({ scale })} />
             <div className="flex items-center gap-3 rounded-lg border border-gray-600 bg-gray-900 p-3">
                 <FileImage className="size-5 shrink-0 text-gray-300" aria-hidden />
                 <div className="min-w-0 flex-1"><div className="truncate">{editing.file.name}</div>{editing.file.addedAt && <div className="text-xs text-gray-400">Added {new Date(editing.file.addedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}</div>

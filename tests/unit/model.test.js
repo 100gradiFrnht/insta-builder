@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createHistory, historyReducer } from '../../src/model/history';
 import { createPost, createSlide, createTextbox, isUntouched } from '../../src/model/post';
+import { readPost } from '../../src/storage/projectFile';
 import { postReducer } from '../../src/model/reducer';
 import { instagramCaption, isPhotoOnly, postsToSend, threadPosts } from '../../src/model/social';
 
@@ -166,5 +167,6 @@ describe('undo', () => {
 
 test('an untouched post is recognised', () => {
     expect(isUntouched(createPost())).toBe(true);
+    expect(isUntouched(readPost(JSON.parse(JSON.stringify(createPost())), () => false))).toBe(true); // a reopened draft
     expect(isUntouched(run(createPost(), { type: 'setMoreLink', link: 'x' }))).toBe(false);
 });

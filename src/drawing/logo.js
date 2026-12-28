@@ -9,18 +9,22 @@ export function drawLogo(ctx, dimensions, size, slide, { logo }) {
     ctx.drawImage(picture, 0, 0, dimensions.width, dimensions.height);
 }
 
-const EVENT_LOGO_HEIGHT = 116; // a little taller than our logo, which is 104
-const EVENT_LOGO_MAX_WIDTH = 420;
+// Where our logo is in those pictures, from its top to its bottom
+const ourLogo = (size) => (size === '9:16' ? { top: 267, height: 99 } : { top: 31, height: 105 });
+const EVENT_LOGO_MAX_WIDTH = 420; // at 100%
+
+const eventLogoFit = (picture, size) => Math.min(ourLogo(size).height / picture.height, EVENT_LOGO_MAX_WIDTH / picture.width);
+// An event logo is never taller than our logo, so only wide ones can be made larger than 100%
+export const maxEventLogoScale = (picture, size) => Math.min(1.5, ourLogo(size).height / picture.height / eventLogoFit(picture, size));
 
 // The event logo as it is, in the top right corner: in line with the right edge of the textboxes, level with our logo
 export function drawEventLogo(ctx, dimensions, post, { image }) {
     const { on, assetId, scale } = post.eventLogo;
     const picture = on && image(assetId);
     if (!picture) return;
-    const fit = Math.min(EVENT_LOGO_HEIGHT / picture.height, EVENT_LOGO_MAX_WIDTH / picture.width) * scale;
+    const fit = eventLogoFit(picture, post.size) * Math.min(scale, maxEventLogoScale(picture, post.size));
     const width = picture.width * fit, height = picture.height * fit;
     const right = (dimensions.width + boxWidth(dimensions)) / 2;
-    const centerY = post.size === '9:16' ? 316 : 83; // the middle of our logo
-    // A logo made much larger grows downwards instead of leaving the slide
-    ctx.drawImage(picture, right - width, Math.max(centerY - height / 2, 20), width, height);
+    const { top, height: available } = ourLogo(post.size);
+    ctx.drawImage(picture, right - width, top + (available - height) / 2, width, height);
 }

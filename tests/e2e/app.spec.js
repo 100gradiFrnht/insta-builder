@@ -563,7 +563,9 @@ test.describe('with the Worker', () => {
 
         await page.getByRole('button', { name: 'Back' }).click();
         await page.getByRole('searchbox', { name: 'Search logos' }).fill('swed');
-        await page.getByRole('button', { name: 'Melodifestivalen, Sweden' }).click();
+        // Next to the official one
+        await page.getByRole('button', { name: 'Sweden: 2 logos' }).click();
+        await page.getByRole('menuitemradio', { name: 'Melodifestivalen' }).last().click();
         await page.getByRole('button', { name: 'Use this logo' }).click();
         await expect(page.getByText('On all slides')).toBeVisible();
         const withLogo = await drawOpen(page);
@@ -586,15 +588,26 @@ test.describe('with the Worker', () => {
         const dialog = page.getByRole('dialog', { name: 'Choose an event logo' });
         await expect(dialog.getByRole('button', { name: 'Eurovision 2027', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await dialog.getByRole('searchbox', { name: 'Search logos' }).fill('swed');
-        await expect(dialog.getByRole('button', { name: /swed/i })).toHaveCount(3);
+        await expect(dialog.getByRole('button', { name: /swed/i })).toHaveCount(4);
+        await dialog.getByRole('button', { name: 'Melodifestivalen, Sweden' }).click();
+        await dialog.getByRole('radio', { name: 'Dark', exact: true }).click(); // it only has one version, so it stays
+        await expect(dialog.getByRole('button', { name: 'Melodifestivalen, Sweden' })).toHaveAttribute('aria-pressed', 'true');
+        await dialog.getByRole('radio', { name: 'White' }).click();
+        await dialog.getByRole('searchbox', { name: 'Search logos' }).fill('sanremo');
+        await dialog.getByRole('button', { name: 'Sanremo 2027, Italy' }).click();
+        await dialog.getByRole('radio', { name: 'Dark', exact: true }).click();
+        await expect(dialog.getByRole('button', { name: 'Sanremo 2027, Italy' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(dialog.locator('img[src$="/final-italy-blue.webp"]')).toBeVisible();
+        await dialog.getByRole('radio', { name: 'White' }).click();
+        await dialog.getByRole('searchbox', { name: 'Search logos' }).fill('swed');
         await dialog.getByRole('button', { name: 'Junior Eurovision Sweden' }).click();
-        await dialog.getByRole('radio', { name: 'Dark blue' }).click(); // keeps the choice
+        await dialog.getByRole('radio', { name: 'Dark', exact: true }).click(); // keeps the choice
         await dialog.getByRole('button', { name: 'Use this logo' }).click();
         await expect(page.getByText('On all slides')).toBeVisible();
         expect((await openPost(page)).eventLogo).toMatchObject({ on: true, logoId: 'jesc-sweden-blue', name: 'Junior Eurovision Sweden' });
 
         await page.getByRole('button', { name: 'Change' }).click();
-        await expect(dialog.getByRole('radio', { name: 'Dark blue' })).toBeChecked();
+        await expect(dialog.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
         await expect(dialog.getByRole('button', { name: 'Junior Eurovision Sweden' })).toHaveAttribute('aria-pressed', 'true');
     });
 

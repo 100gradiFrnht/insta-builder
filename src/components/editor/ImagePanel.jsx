@@ -3,6 +3,7 @@ import { ImagePlus, Link, Upload } from 'lucide-react';
 import { useEditor } from '../../hooks/useEditor';
 import { usePickPictures } from '../../hooks/useAddPicture';
 import { getAsset } from '../../storage/assets';
+import { maxEventLogoScale } from '../../drawing/logo';
 import { isDarkLogo } from '../../utils/builtInLogos';
 import { Button, Collapse, Field, Heading, NumberInput, Section, Segmented, Slider, Switch, TextField, cx } from '../ui/controls';
 import { PhotoFromLink } from './PhotoFromLink';
@@ -102,6 +103,9 @@ function FineTune({ target, setTarget, isDesktop }) {
             <NumberInput aria-label={label} value={toShown(placement[key])} min={toShown(min)} max={toShown(max)} onChange={v => set({ [key]: fromShown(v) })} className="w-19!" />
         </div>
     );
+    const eventLogo = post.eventLogo.on && getAsset(post.eventLogo.assetId);
+    const maxScale = eventLogo ? Math.floor(maxEventLogoScale(eventLogo, post.size) * 100 + 0.001) / 100 : 1;
+    const logoScale = Math.min(post.eventLogo.scale, maxScale);
     return (
         <Section>
             <Collapse title="Fine-tune position" hint="Zoom, X, Y, rotation">
@@ -115,8 +119,8 @@ function FineTune({ target, setTarget, isDesktop }) {
                     <Button small onClick={() => set(NO_PLACEMENT, null)}>Reset position</Button>
                     {slide.photo.assetId && <Button small variant="dangerOutline" onClick={() => dispatch({ type: 'setPhoto', slideId: slide.id, changes: { assetId: null, ...NO_PLACEMENT } })}>Remove photo</Button>}
                 </div>
-                {post.eventLogo.on && (
-                    <Slider label="Event logo size" min={0.5} max={1.5} step={0.01} value={post.eventLogo.scale} display={`${Math.round(post.eventLogo.scale * 100)}%`} onChange={scale => dispatch({ type: 'setEventLogo', changes: { scale }, group: 'logo-size' })} />
+                {eventLogo && (
+                    <Slider label="Event logo size" min={0.5} max={maxScale} step={0.01} value={logoScale} display={`${Math.round(logoScale * 100)}%`} onChange={scale => dispatch({ type: 'setEventLogo', changes: { scale }, group: 'logo-size' })} />
                 )}
             </Collapse>
         </Section>

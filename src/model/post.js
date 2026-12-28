@@ -61,7 +61,9 @@ export const bannerFromPreset = (banner, preset, dots) => ({
 
 // Nothing worth saving: a post nobody has touched, ignoring the event logo that a new post keeps
 export const isUntouched = (post) => {
-    const plain = (p) => JSON.stringify({ ...p, eventLogo: null, slides: p.slides.map(s => ({ ...s, id: 0, textboxes: s.textboxes.map(t => ({ ...t, id: 0 })) })) });
+    // A reopened draft has the same fields in a different order, so the order must not matter
+    const sorted = (key, value) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
+    const plain = (p) => JSON.stringify({ ...p, eventLogo: null, slides: p.slides.map(s => ({ ...s, id: 0, textboxes: s.textboxes.map(t => ({ ...t, id: 0 })) })) }, sorted);
     return plain(post) === plain(createPost());
 };
 
