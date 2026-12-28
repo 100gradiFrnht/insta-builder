@@ -580,6 +580,71 @@ test.describe('with the Worker', () => {
         await expectSamePicture(page, (await drawOpen(page)), withLogo);
     });
 
+    test('official logos can be changed, removed and restored for the team', async ({ page, request }) => {
+        const team = async () => (await (await request.get('/__fake-worker/logos')).json()).logos ?? [];
+        await start(page, request);
+        await page.evaluate(() => localStorage.setItem('escdiscord.postPassword', 'test'));
+        await tab(page, 'Image');
+        await page.getByRole('switch', { name: 'Event logo' }).click();
+        await page.getByRole('button', { name: 'Manage logos' }).click();
+        const manage = page.getByRole('dialog', { name: 'Event logos' });
+        await expect(manage.getByRole('listitem')).toHaveCount(164); // 157 white ones and 7 that have only one version
+        await manage.getByRole('searchbox', { name: 'Search logos' }).fill('sanremo');
+        await manage.getByRole('listitem').getByRole('button').click();
+
+        // The name is for both colours, a file only for the one that is open
+        await manage.getByRole('radio', { name: 'Dark', exact: true }).click();
+        await manage.getByLabel('Name', { exact: true }).fill('Sanremo Festival');
+        await chooseFile(page, () => manage.getByRole('button', { name: 'Replace file' }).click(), fixture('logo-wide.png'));
+        await expect(manage.getByText('logo-wide.png')).toBeVisible();
+        await expect.poll(async () => (await team()).map(l => [l.id, l.name, l.file.id.startsWith('built-in:')])).toEqual([['final-italy-white', 'Sanremo Festival', true], ['final-italy-blue', 'Sanremo Festival', false]]);
+        await manage.getByRole('button', { name: 'Use this logo' }).click();
+        await expect(page.getByText('On all slides')).toBeVisible();
+        expect((await openPost(page)).eventLogo).toMatchObject({ logoId: 'final-italy-blue', name: 'Sanremo Festival' });
+
+        await page.getByRole('button', { name: 'Change', exact: true }).click();
+        await page.getByRole('button', { name: 'Manage logos' }).click();
+        await expect(manage.getByRole('listitem').getByRole('button', { name: /Sanremo Festival/ })).toBeInViewport();
+        await manage.getByRole('button', { name: 'Restore the original' }).click();
+        await page.getByRole('button', { name: 'Restore', exact: true }).click();
+        await expect(manage.getByLabel('Name', { exact: true })).toHaveValue('Sanremo 2027');
+        await expect.poll(team).toEqual([]);
+
+        await manage.getByRole('button', { name: 'Delete', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete logo' }).click();
+        await expect.poll(async () => (await team()).map(l => l.hidden)).toEqual([true, true]);
+        await page.getByRole('button', { name: 'Back' }).click();
+        const choose = page.getByRole('dialog', { name: 'Choose an event logo' });
+        await expect(choose.getByRole('button', { name: 'Supernova 2027, Latvia' })).toBeVisible();
+        await expect(choose.getByRole('button', { name: 'Sanremo 2027, Italy' })).toHaveCount(0);
+        await expect(choose.getByRole('heading', { name: 'In this post' })).toBeVisible(); // the post keeps its copy
+        await page.getByRole('button', { name: 'Manage logos' }).click();
+        await manage.getByRole('searchbox', { name: 'Search logos' }).fill('sanremo');
+        await manage.getByRole('listitem').getByRole('button').click();
+        await manage.getByRole('button', { name: 'Bring it back' }).click();
+        await page.getByRole('button', { name: 'Back' }).click();
+        await expect(choose.getByRole('button', { name: 'Sanremo 2027, Italy' })).toBeVisible();
+    });
+
+    test('a change never overwrites a team list that could not be loaded', async ({ page, request }) => {
+        await start(page, request);
+        const own = { id: 'own', name: 'Ours', group: 'Other', flag: '', scale: 1, file: { id: 'x.png', name: 'x.png' } };
+        await request.put('/__fake-worker/logos', { headers: { 'X-Post-Password': 'test' }, data: { baseVersion: 0, logos: [own] } });
+        await page.evaluate(() => localStorage.setItem('escdiscord.postPassword', 'test'));
+        await page.route('**/__fake-worker/logos', route => route.abort());
+        await tab(page, 'Image');
+        await page.getByRole('switch', { name: 'Event logo' }).click();
+        await page.getByRole('button', { name: 'Manage logos' }).click();
+        const manage = page.getByRole('dialog', { name: 'Event logos' });
+        await manage.getByRole('button', { name: 'Delete', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete logo' }).click();
+        await expect(page.getByText(/couldn’t be loaded, so nothing was changed/)).toBeVisible();
+        await page.unroute('**/__fake-worker/logos');
+        await manage.getByRole('button', { name: 'Delete', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete logo' }).click();
+        await expect.poll(async () => (await (await request.get('/__fake-worker/logos')).json()).logos.map(l => l.id)).toEqual(['own', 'eurovision-2027-white', 'eurovision-2027-blue']);
+    });
+
     test('official logos are there without the Worker or a password, in both colours', async ({ page }) => {
         await openEditor(page);
         await page.route('**/__fake-worker/logos', route => route.abort());

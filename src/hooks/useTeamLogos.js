@@ -35,7 +35,6 @@ export function useTeamLogos() {
         saving.current = true;
         setStatus('saving');
         try {
-            if (version.current === null) version.current = (await fetchLogos()).version;
             const data = await saveLogos(version.current, list, savedPassword());
             version.current = data.version;
             if (pending.current === list) { pending.current = null; setStatus('synced'); }
@@ -48,8 +47,7 @@ export function useTeamLogos() {
         if (pending.current) save(); // more changes arrived meanwhile
     }, [accept]);
 
-    // `change` gets the current list and returns the new one
-    const update = useCallback((change) => {
+    const apply = useCallback((change) => {
         const next = change(latest.current);
         pending.current = next;
         show(next);
@@ -57,6 +55,15 @@ export function useTeamLogos() {
         clearTimeout(timer.current);
         timer.current = setTimeout(save, SAVE_DELAY);
     }, [save, show]);
+    // `change` gets the current list and returns the new one. If the list could not be loaded before, it is loaded first:
+    // saving without it would delete the team's logos.
+    const update = useCallback((change) => {
+        if (version.current !== null) return apply(change);
+        return fetchLogos().then((data) => {
+            if (version.current === null) accept(data);
+            apply(change);
+        }, () => { throw new Error('The team’s logos couldn’t be loaded, so nothing was changed. Try again.'); });
+    }, [accept, apply]);
 
     // Closing the window right after typing must not lose the change
     useEffect(() => () => { clearTimeout(timer.current); save(); }, [save]);

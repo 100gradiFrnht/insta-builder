@@ -1,5 +1,5 @@
-// The official logos that come with the app, in public/logos. Everyone always has them, and they are not part of the
-// team's own list. Most have a version for dark and one for light backgrounds: <id>-white.webp and <id>-blue.webp, which
+// The official logos that come with the app, in public/logos. Everyone has them without the Worker. When the team changes
+// one, the changed logo is saved in the team's list with the same id and used instead; `hidden` means removed. Most have a version for dark and one for light backgrounds: <id>-white.webp and <id>-blue.webp, which
 // is dark blue, or black for national finals. Finals with only one version are called final-<country>.webp.
 export const BUILT_IN = 'built-in:';
 export const NATIONAL_FINALS = 'National finals'; // the team's own can be in this group too
@@ -54,3 +54,18 @@ export const BUILT_IN_LOGOS = [
 export const inColor = (logo, color) => BUILT_IN_LOGOS.find(l => l.id === logo.id.replace(/-(white|blue)$/, `-${color}`));
 // Dark logos need a light background to be seen
 export const isDarkLogo = (id) => BUILT_IN_LOGOS.some(l => l.id === id && l.color === 'blue');
+
+export const isBuiltIn = (id) => BUILT_IN_LOGOS.some(l => l.id === id);
+// Everything the team can use: the official logos with the team's changes, then the team's own
+export const withBuiltIn = (team) => [...BUILT_IN_LOGOS.map(l => team.find(t => t.id === l.id) ?? l), ...team.filter(l => !isBuiltIn(l.id))];
+// The ids of a logo in all its colours
+export const versionsOf = (id) => {
+    const base = (x) => x.replace(/-(white|blue)$/, '');
+    return isBuiltIn(id) ? BUILT_IN_LOGOS.filter(l => base(l.id) === base(id)).map(l => l.id) : [id];
+};
+// Both return the team's new list
+export const changeLogos = (team, ids, changes) => [
+    ...team.map(l => (ids.includes(l.id) ? { ...l, ...changes } : l)),
+    ...BUILT_IN_LOGOS.filter(l => ids.includes(l.id) && !team.some(t => t.id === l.id)).map(l => ({ ...l, ...changes })),
+];
+export const removeLogos = (team, ids) => changeLogos(team.filter(l => !ids.includes(l.id) || isBuiltIn(l.id)), ids.filter(isBuiltIn), { hidden: true });

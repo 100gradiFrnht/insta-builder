@@ -1,13 +1,13 @@
 // Choosing, adding and managing event logos
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, FileImage, FileUp, Plus, SlidersHorizontal, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
+import { ChevronRight, FileImage, FileUp, Plus, RotateCcw, SlidersHorizontal, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { newId } from '../../model/post';
 import { useEditor } from '../../hooks/useEditor';
 import { useTeamLogos } from '../../hooks/useTeamLogos';
 import { addAsset, getAsset } from '../../storage/assets';
 import { savedPassword, uploadLogoFile } from '../../utils/bufferClient';
 import { COUNTRIES, LOGO_GROUPS, NATIONAL_FINALS, countryName, guessFlag, guessGroup, guessName, logoUrl, readLogoFile } from '../../utils/logos';
-import { BUILT_IN_GROUPS, BUILT_IN_LOGOS, COUNTRY_GROUPS, HEARTS, inColor } from '../../utils/builtInLogos';
+import { BUILT_IN_GROUPS, COUNTRY_GROUPS, HEARTS, changeLogos, inColor, isBuiltIn, removeLogos, versionsOf, withBuiltIn } from '../../utils/builtInLogos';
 import { Button, Field, IconButton, Segmented, Slider, TextField, cx, fieldClass, useIsDesktop } from '../ui/controls';
 import { Confirm, Dialog } from '../ui/Dialog';
 import { Menu, Popover } from '../ui/Menu';
@@ -33,7 +33,8 @@ const groupsOf = (logos) => {
     const own = [...new Set(logos.map(l => l.group))].filter(g => ![...LOGO_GROUPS, ...BUILT_IN_GROUPS].includes(g)).sort();
     return ['Eurovision', NATIONAL_FINALS, ...own, 'Other', ...BUILT_IN_GROUPS].filter(g => logos.some(l => l.group === g)).map(g => [g, logos.filter(l => l.group === g)]);
 };
-const allGroups = (logos) => [...new Set([...LOGO_GROUPS, ...logos.map(l => l.group)])];
+// Logos in the country groups are picked by flag, so only logos with a flag can go there
+const allGroups = (logos, flag) => [...new Set([...LOGO_GROUPS, ...logos.map(l => l.group)])].filter(g => flag || !COUNTRY_GROUPS.includes(g));
 
 function LogoImage({ src, dark, className }) {
     return <span className={cx('flex items-center justify-center rounded-md p-1.5 overflow-hidden', dark ? 'bg-gray-200' : 'bg-gray-600', className)}><img src={src} alt="" loading="lazy" className="max-h-full max-w-full object-contain" /></span>;
@@ -64,11 +65,11 @@ function FlagPicker({ value, onChange, className }) {
 }
 
 // Shows a logo on the open slide's photo
-function LogoPreview({ src, scale }) {
+function LogoPreview({ src, scale, dark }) {
     const { slide } = useEditor();
     const photo = getAsset(slide.photo.assetId);
     return (
-        <div className="flex h-47 max-lg:h-32 items-center justify-center overflow-hidden rounded-xl bg-cover bg-center" style={{ background: photo ? undefined : 'linear-gradient(90deg, #9467a0, #b16cab)', backgroundImage: photo && `url("${photo.url}")` }}>
+        <div className="flex h-47 max-lg:h-32 items-center justify-center overflow-hidden rounded-xl bg-cover bg-center" style={{ background: photo ? undefined : dark ? '#e5e7eb' : 'linear-gradient(90deg, #9467a0, #b16cab)', backgroundImage: photo && `url("${photo.url}")` }}>
             <img src={src} alt="" style={{ height: `${50 * scale}%`, maxWidth: '90%' }} className="object-contain" />
         </div>
     );
@@ -108,7 +109,7 @@ function Choose({ logos, selected, setSelected, onUse, onAdd, onManage, onClose,
             <div className="space-y-4">
                 <div className="flex max-lg:flex-col gap-3">
                     <SearchField label="Search logos" value={query} onChange={setQuery} />
-                    <Segmented label="Colour of the official logos" value={color} onChange={changeColor} options={[{ value: 'white', label: 'White' }, { value: 'blue', label: 'Dark' }]} className="lg:w-52 shrink-0" />
+                    <ColorSwitch value={color} onChange={changeColor} className="lg:w-52 shrink-0" />
                 </div>
                 {own && !query && <section><h3 className="mb-2 font-semibold">In this post</h3><div className={grid}>{card(own)}</div></section>}
                 {groups.map(([group, list]) => {
@@ -267,22 +268,36 @@ function AddSeveral({ groups, onAdd, onClose }) {
     );
 }
 
-function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack }) {
+const ColorSwitch = ({ value, onChange, className }) => <Segmented label="Colour of the official logos" value={value} onChange={onChange} options={[{ value: 'white', label: 'White' }, { value: 'blue', label: 'Dark' }]} className={className} />;
+
+// `logos` is everything, `team` only what the team added or changed
+function Manage({ logos, team, status, retry, change, addLogos, onUse, onClose, onBack }) {
     const { post } = useEditor();
     const toast = useToast();
     const isDesktop = useIsDesktop();
     const [query, setQuery] = useState('');
     const [editingId, setEditingId] = useState(isDesktop ? post.eventLogo.logoId : null);
     const [question, setQuestion] = useState(null);
-    const editing = logos.find(l => l.id === editingId) ?? (isDesktop ? logos[0] : null);
-    const set = (changes) => change(list => list.map(l => (l.id === editing.id ? { ...l, ...changes } : l)));
+    const [color, setColor] = useState(logos.find(l => l.id === editingId)?.color ?? 'white');
+    const inThisColor = logos.filter(l => !l.color || l.color === color);
+    const editing = logos.find(l => l.id === editingId) ?? (isDesktop ? inThisColor.find(l => !l.hidden) : null);
+    const changeColor = (next) => {
+        setColor(next);
+        if (editing?.color) setEditingId(inColor(editing, next)?.id ?? null);
+    };
+    // Both colours of an official logo keep the same name, group and size
+    const versions = editing ? versionsOf(editing.id) : [];
+    const set = (changes) => change(list => changeLogos(list, versions, changes));
+    // The list is long: start at the logo that is open
+    const listRef = useRef(null);
+    useEffect(() => { listRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }); }, []);
     const replaceFile = () => pickFiles(async ([file]) => {
         const { id } = editing;
         try {
             const { blob, solid } = await readLogoFile(file);
             change(async (list, password) => {
                 const fileId = await uploadLogoFile(blob, password);
-                return (current) => current.map(l => (l.id === id ? { ...l, file: { id: fileId, name: file.name, addedAt: new Date().toISOString() } } : l));
+                return (current) => changeLogos(current, [id], { file: { id: fileId, name: file.name, addedAt: new Date().toISOString() } });
             });
             if (solid) toast.show('This file has a solid background, so it will show as a box', { icon: TriangleAlert });
         } catch (err) {
@@ -290,18 +305,22 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
         }
     });
 
+    const found = inThisColor.filter(l => matches(l, query));
+    const removed = found.filter(l => l.hidden);
+    const listGroups = [...groupsOf(found.filter(l => !l.hidden)), ...(removed.length ? [['Removed', removed]] : [])];
     const listPane = (
         <div className="flex h-full min-h-0 flex-col">
             <div className="flex gap-2 p-4 pb-1"><SearchField label="Search logos" value={query} onChange={setQuery} /><Button icon={Plus} className="px-3" onClick={() => setQuestion('add')}>Add</Button></div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-                {groupsOf(logos.filter(l => matches(l, query))).map(([group, list]) => (
+            <ColorSwitch value={color} onChange={changeColor} className="mx-4 mt-2 mb-1 shrink-0" />
+            <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+                {listGroups.map(([group, list]) => (
                     <section key={group}>
                         <h3 className="px-2 pt-2.5 pb-1 text-xs text-gray-400">{group}</h3>
                         <ul className="space-y-1">
                             {list.map(l => (
                                 <li key={l.id}>
                                     <button type="button" aria-current={(isDesktop && l === editing) || undefined} onClick={() => setEditingId(l.id)} className={cx('flex w-full items-center gap-3 rounded-lg border px-2 min-h-10 max-lg:min-h-13 text-left hover:bg-gray-700', isDesktop && l === editing ? 'border-blue-300 bg-gray-700' : 'border-transparent')}>
-                                        {l.group === NATIONAL_FINALS ? <span className="flex h-7 w-13 items-center justify-center rounded bg-gray-700">{l.flag}</span> : <LogoImage src={logoUrl(l)} className="h-7 w-13 p-1! rounded!" />}
+                                        {l.group === NATIONAL_FINALS ? <span className="flex h-7 w-13 items-center justify-center rounded bg-gray-700">{l.flag}</span> : <LogoImage src={logoUrl(l)} dark={l.color === 'blue'} className="h-7 w-13 p-1! rounded!" />}
                                         <span className="flex-1 truncate">{l.name}</span>
                                         {l.id === post.eventLogo.logoId && post.eventLogo.on && <span className="text-xs text-blue-300">In use</span>}
                                         {!isDesktop && <ChevronRight className="size-4 text-gray-400" aria-hidden />}
@@ -311,36 +330,44 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
                         </ul>
                     </section>
                 ))}
-                {!logos.length && <p className="p-2 text-gray-300">The team hasn’t added any logos yet. The official Eurovision logos are always there and don’t need managing.</p>}
+                {!found.length && <p className="p-2 text-gray-300">No logos match “{query}”.</p>}
             </div>
         </div>
     );
-    const editor = editing && (
+    const editor = editing && (editing.hidden ? (
         <div className="space-y-4">
-            <LogoPreview src={logoUrl(editing)} scale={editing.scale} />
+            <LogoPreview src={logoUrl(editing)} scale={editing.scale} dark={editing.color === 'blue'} />
+            <p className="text-gray-200">“{editing.name}” is removed, so nobody on the team can pick it.</p>
+            <Button icon={RotateCcw} onClick={() => set({ hidden: undefined })}>Bring it back</Button>
+        </div>
+    ) : (
+        <div className="space-y-4">
+            <LogoPreview src={logoUrl(editing)} scale={editing.scale} dark={editing.color === 'blue'} />
             <div className="grid grid-cols-2 max-lg:grid-cols-1 gap-3">
                 <TextField label="Name" value={editing.name} onChange={name => name.trim() && set({ name })} />
                 <div className="flex gap-3">
-                    <GroupSelect className="flex-1 min-w-0" value={editing.group} groups={allGroups(logos)} onChange={group => (group === NATIONAL_FINALS && !editing.flag && !guessFlag(editing.name) ? setQuestion('flag') : set({ group, flag: group === NATIONAL_FINALS ? editing.flag || guessFlag(editing.name) : editing.flag }))} />
+                    <GroupSelect className="flex-1 min-w-0" value={editing.group} groups={allGroups(logos, editing.flag)} onChange={group => (group === NATIONAL_FINALS && !editing.flag && !guessFlag(editing.name) ? setQuestion('flag') : set({ group, flag: group === NATIONAL_FINALS ? editing.flag || guessFlag(editing.name) : editing.flag }))} />
                     {editing.group === NATIONAL_FINALS && <Field label="Flag"><FlagPicker value={editing.flag} onChange={flag => set({ flag })} /></Field>}
                 </div>
             </div>
             <Slider label="Usual size" {...SIZE} step={0.01} value={Math.min(editing.scale, 1)} display={`${Math.round(Math.min(editing.scale, 1) * 100)}%`} onChange={scale => set({ scale })} />
             <div className="flex items-center gap-3 rounded-lg border border-gray-600 bg-gray-900 p-3">
                 <FileImage className="size-5 shrink-0 text-gray-300" aria-hidden />
-                <div className="min-w-0 flex-1"><div className="truncate">{editing.file.name}</div>{editing.file.addedAt && <div className="text-xs text-gray-400">Added {new Date(editing.file.addedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}</div>
+                <div className="min-w-0 flex-1"><div className="truncate">{editing.file.name ?? 'Comes with the app'}</div>{editing.file.addedAt && <div className="text-xs text-gray-400">Added {new Date(editing.file.addedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}</div>
                 <Button small icon={Upload} onClick={replaceFile}>Replace file</Button>
             </div>
+            {versions.length > 1 && <p className="text-xs text-gray-400">Name, group and size are for the white and the dark version. Each has its own file.</p>}
+            {isBuiltIn(editing.id) && team.some(l => versions.includes(l.id)) && <Button small icon={RotateCcw} onClick={() => setQuestion('restore')}>Restore the original</Button>}
         </div>
-    );
+    ));
     const sync = <SyncStatus status={status === 'password' ? 'error' : status} onRetry={retry} conflict="Someone else changed the logos at the same time. You see their version; your last change wasn’t saved." />;
-    const useButton = editing && <Button variant="primary" onClick={() => onUse(editing)}>Use this logo</Button>;
+    const useButton = editing && !editing.hidden && <Button variant="primary" onClick={() => onUse(editing)}>Use this logo</Button>;
     return (
         <>
             {isDesktop ? (
                 <Dialog
                     title="Event logos" width={1000} height={720} onClose={onClose} onBack={onBack} bodyClass="flex flex-col overflow-hidden!" footerStart={sync}
-                    footer={editing && <><Button variant="dangerOutline" icon={Trash2} onClick={() => setQuestion('delete')}>Delete</Button>{useButton}</>}
+                    footer={editing && !editing.hidden && <><Button variant="dangerOutline" icon={Trash2} onClick={() => setQuestion('delete')}>Delete</Button>{useButton}</>}
                 >
                     <SharedNotice text="Shared with everyone. Changes here update the logos for the whole team." />
                     <div className="flex min-h-0 flex-1"><div className="w-80 shrink-0 border-r border-gray-700">{listPane}</div><div key={editing?.id} className="flex-1 overflow-y-auto p-6">{editor}</div></div>
@@ -348,7 +375,7 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
             ) : (
                 <Dialog
                     key={editing ? 'edit' : 'list'} title={editing ? editing.name : 'Event logos'} mobile="full" bodyClass="flex flex-col overflow-hidden!" onClose={onClose} onBack={editing ? () => setEditingId(null) : onBack}
-                    actions={editing && <IconButton label="Delete" icon={Trash2} variant="ghost" className="text-red-300" onClick={() => setQuestion('delete')} />} footer={useButton}
+                    actions={editing && !editing.hidden && <IconButton label="Delete" icon={Trash2} variant="ghost" className="text-red-300" onClick={() => setQuestion('delete')} />} footer={useButton}
                 >
                     <SharedNotice text="Changes update everyone’s logos">{status !== 'synced' && sync}</SharedNotice>
                     {editing ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{editor}</div> : listPane}
@@ -361,9 +388,14 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
                     <div className="grid grid-cols-7 gap-2">{COUNTRIES.map(c => <button key={c.flag} type="button" title={c.name} aria-label={c.name} onClick={() => { set({ group: NATIONAL_FINALS, flag: c.flag }); setQuestion(null); }} className="size-11 rounded-lg bg-gray-700 text-xl hover:bg-gray-600">{c.flag}</button>)}</div>
                 </Dialog>
             )}
+            {question === 'restore' && (
+                <Confirm title={`Restore the original “${editing.name}”?`} cancel="Cancel" confirm="Restore" icon={RotateCcw} onClose={() => setQuestion(null)} onConfirm={() => { change(list => list.filter(l => !versions.includes(l.id))); setQuestion(null); }}>
+                    The team’s changes to its name, group, size and files are undone for everyone.
+                </Confirm>
+            )}
             {question === 'delete' && (
-                <Confirm title={`Delete “${editing.name}” for everyone?`} cancel="Keep it" confirm="Delete logo" icon={Trash2} danger onClose={() => setQuestion(null)} onConfirm={() => { const { id } = editing; change(list => list.filter(l => l.id !== id)); setQuestion(null); setEditingId(null); }}>
-                    The whole team loses this logo. Drafts and posts that already use it keep their copy.
+                <Confirm title={`Delete “${editing.name}” for everyone?`} cancel="Keep it" confirm="Delete logo" icon={Trash2} danger onClose={() => setQuestion(null)} onConfirm={() => { change(list => removeLogos(list, versions)); setQuestion(null); setEditingId(null); }}>
+                    The whole team loses this logo{versions.length > 1 && ', white and dark'}. Drafts and posts that already use it keep their copy.{isBuiltIn(editing.id) && ' You can bring it back from “Removed”, at the end of the list.'}
                 </Confirm>
             )}
         </>
@@ -373,7 +405,8 @@ function Manage({ logos, status, retry, change, addLogos, onUse, onClose, onBack
 export function LogoDialogs({ onClose }) {
     const { post, slide, dispatch } = useEditor();
     const { logos, status, update, retry } = useTeamLogos();
-    const all = useMemo(() => [...BUILT_IN_LOGOS, ...(logos ?? [])], [logos]);
+    const everything = useMemo(() => withBuiltIn(logos ?? []), [logos]);
+    const all = useMemo(() => everything.filter(l => !l.hidden), [everything]);
     const toast = useToast();
     const [view, setView] = useState('choose');
     const [selected, setSelected] = useState(null);
@@ -382,7 +415,7 @@ export function LogoDialogs({ onClose }) {
     const allowed = useRef(!!savedPassword());
 
     useEffect(() => {
-        if (logos && selected === null) setSelected(all.some(l => l.id === post.eventLogo.logoId) ? post.eventLogo.logoId : post.eventLogo.assetId ? 'own' : inColor(all[0], slide.logo === 'black' ? 'blue' : 'white').id);
+        if (logos && selected === null) setSelected(all.some(l => l.id === post.eventLogo.logoId) ? post.eventLogo.logoId : post.eventLogo.assetId ? 'own' : (all.find(l => l.color === (slide.logo === 'black' ? 'blue' : 'white')) ?? all[0])?.id ?? null);
     }, [logos, all, selected, post.eventLogo, slide.logo]);
     // The remembered password no longer works: ask again, then save what is waiting
     useEffect(() => { if (status === 'password') { allowed.current = false; setAsking({ run: retry }); } }, [status, retry]);
@@ -394,7 +427,7 @@ export function LogoDialogs({ onClose }) {
     // `fn` returns the new list, or does something first and returns a function that does
     const change = (fn) => withPassword(async (password) => {
         const result = fn.length > 1 ? await fn(logos, password) : fn;
-        update(result);
+        await update(result);
     }).catch(err => toast.show(err.message, { icon: TriangleAlert }));
 
     const toTeamLogo = async (l, password) => ({
@@ -404,7 +437,7 @@ export function LogoDialogs({ onClose }) {
     const addLogos = (list) => withPassword(async (password) => {
         const added = [];
         for (const l of list) added.push(await toTeamLogo(l, password));
-        update(current => [...current, ...added]);
+        await update(current => [...current, ...added]);
         return added;
     });
     const place = (logo, asset) => {
@@ -437,7 +470,7 @@ export function LogoDialogs({ onClose }) {
                     }}
                 />
             )}
-            {view === 'manage' && <Manage logos={logos} status={status} retry={retry} change={change} addLogos={addLogos} onUse={useLogo} onClose={onClose} onBack={() => setView('choose')} />}
+            {view === 'manage' && <Manage logos={everything} team={logos} status={status} retry={retry} change={change} addLogos={addLogos} onUse={useLogo} onClose={onClose} onBack={() => setView('choose')} />}
             {asking && (
                 <PasswordDialog title="Change the team’s logos" confirm="Continue" onClose={() => { asking.cancel?.(); setAsking(null); }} onDone={(p) => { allowed.current = true; const { run } = asking; setAsking(null); run(p); }}>
                     Changes here are for the whole team, so they need the posting password.

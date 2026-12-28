@@ -38,7 +38,8 @@ Plain JavaScript, no state library, no UI framework.
 - `src/drawing/`: draws a slide. `renderSlide` uses only its arguments. `drawSlide` gives every drawing its own canvas
 - `src/hooks/`: `useEditor` (the open post, for all components), exporting, publishing, team logos
 - `src/components/`: by area. `ui/` has the shared controls, windows, menus and messages
-- `src/utils/builtInLogos.js`: the official Eurovision logos in `public/logos`, for everyone. The team's own logos are on the Worker
+- `src/utils/builtInLogos.js`: the official logos in `public/logos`, for everyone. The team's own logos are on the Worker, and
+  so are its changes to official ones: an entry with the same id replaces it, `hidden` removes it. Never rename or reuse an id
 - `src/utils/`: hashtags, dots and character counting, banner presets, calls to the Worker. The address is in `src/config.js`
 - `worker/`: the Worker. `cors-proxy.js` routes to presets, logos and Buffer; `log.js` is the publishing log
 - `dev/fake-worker.js`: runs the code in `worker/` with in-memory storage and a pretend Buffer

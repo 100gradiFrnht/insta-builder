@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { BUILT_IN, BUILT_IN_LOGOS, NATIONAL_FINALS, inColor, isDarkLogo } from '../../src/utils/builtInLogos';
+import { BUILT_IN, BUILT_IN_LOGOS, NATIONAL_FINALS, changeLogos, inColor, isDarkLogo, removeLogos, versionsOf, withBuiltIn } from '../../src/utils/builtInLogos';
 import { drawEventLogo, maxEventLogoScale } from '../../src/drawing/logo';
 import { ASPECT_RATIOS } from '../../src/utils/constants';
 import { countryName } from '../../src/utils/logos';
@@ -23,6 +23,22 @@ describe('built-in logos', () => {
         expect(inColor(find('united-stacked-blue-white'), 'blue')).toBeUndefined();
         expect([isDarkLogo('heart-wales-blue'), isDarkLogo('heart-wales-white'), isDarkLogo(null)]).toEqual([true, false, false]);
     });
+});
+
+test('the team can change and remove official logos next to its own', () => {
+    const own = { id: 'own', name: 'Ours', group: 'Other', flag: '', scale: 1, file: { id: 'x.png' } };
+    const ids = versionsOf('final-italy-blue');
+    expect(ids).toEqual(['final-italy-white', 'final-italy-blue']);
+    expect([versionsOf('final-norway'), versionsOf('own'), versionsOf('united-stacked-blue-white')]).toEqual([['final-norway'], ['own'], ['united-stacked-blue-white']]);
+    let team = changeLogos([own], ids, { name: 'Festival' });
+    team = changeLogos(team, ['final-italy-blue'], { file: { id: 'new.png' } });
+    expect(team.map(l => [l.id, l.name, l.file.id])).toEqual([['own', 'Ours', 'x.png'], ['final-italy-white', 'Festival', 'built-in:final-italy-white.webp'], ['final-italy-blue', 'Festival', 'new.png']]);
+    const all = withBuiltIn(team);
+    expect(all.length).toBe(BUILT_IN_LOGOS.length + 1);
+    expect(all.filter(l => l.name === 'Festival').map(l => l.id)).toEqual(ids);
+    expect(BUILT_IN_LOGOS.find(l => l.id === 'final-italy-blue').name).toBe('Sanremo 2027');
+    const fewer = removeLogos(removeLogos(team, ids), ['own']);
+    expect(fewer.map(l => [l.id, l.hidden, l.name])).toEqual(ids.map(id => [id, true, 'Festival']));
 });
 
 test('an event logo is never taller than our logo, and level with it', () => {
