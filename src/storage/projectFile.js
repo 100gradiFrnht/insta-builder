@@ -64,7 +64,7 @@ export function readPost(raw, hasAsset) {
         return createSlide({
             id: text(s.id) || newId(),
             photo: { assetId: asset(photo.assetId), ...placement(photo), credit: text(photo.credit) },
-            background: { on: !!background.on, source: oneOf(background.source, ['photo', 'picture']), assetId: asset(background.assetId), blur: number(background.blur, 50, 0, 250), ...placement(background) },
+            background: { on: !!background.on, source: oneOf(background.source, ['photo', 'picture', ...(color(background.color) ? ['color'] : [])]), assetId: asset(background.assetId), color: color(background.color, null), blur: number(background.blur, 50, 0, 250), ...placement(background) },
             logo: oneOf(s.logo, ['white', 'black', 'off']),
             banner: {
                 on: banner.on !== false,

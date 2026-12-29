@@ -27,7 +27,7 @@ export async function drawCase(page, testCase) {
         slide.photo = { assetId: ids[c.photo?.file] ?? null, ...place(c.photo), credit: c.photo?.credit ?? '' };
         if (c.background) {
             slide.background = {
-                on: true, source: c.background.file || c.background.notChosen ? 'picture' : 'photo', assetId: ids[c.background.file] ?? null,
+                on: true, source: c.background.color ? 'color' : c.background.file || c.background.notChosen ? 'picture' : 'photo', color: c.background.color ?? null, assetId: ids[c.background.file] ?? null,
                 blur: c.background.blur ?? 50, ...place(c.background),
             };
         }

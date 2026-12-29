@@ -297,6 +297,53 @@ test.describe('project files', () => {
     });
 });
 
+test('a plain background color, picked from the photo', async ({ page }) => {
+    await openEditor(page);
+    await tab(page, 'Image');
+    await addPhoto(page);
+    await page.getByRole('switch', { name: 'Background' }).click();
+    await tab(page, 'Color');
+    const background = async (slide = 0) => (await openPost(page)).slides[slide].background;
+    const suggested = page.getByRole('group', { name: 'Colors from the photo' }).getByRole('button');
+    expect(await suggested.count()).toBeGreaterThan(2);
+    const first = (await suggested.first().getAttribute('aria-label')).toLowerCase();
+    expect(await background()).toMatchObject({ on: true, source: 'color', color: first });
+    await suggested.nth(1).click();
+    expect((await background()).color).not.toBe(first);
+
+    // Clicking on the photo gives the color at that place; a drag is one step to undo
+    const photo = page.getByTestId('pick-from-photo');
+    await photo.scrollIntoViewIfNeeded();
+    const box = await photo.boundingBox();
+    const expected = await photo.locator('img').evaluate((img) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        return [0.02, 0.98].map(x => [...ctx.getImageData(Math.floor(x * canvas.width), Math.floor(0.95 * canvas.height), 1, 1).data.slice(0, 3)]);
+    });
+    const rgb = (color) => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+    const isClose = (color, other) => rgb(color).every((v, i) => Math.abs(v - other[i]) <= 3);
+    await page.mouse.move(box.x + box.width * 0.02, box.y + box.height * 0.95);
+    await page.mouse.down();
+    const start = (await background()).color;
+    expect(isClose(start, expected[0])).toBe(true);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.95);
+    await page.mouse.move(box.x + box.width * 0.98, box.y + box.height * 0.95);
+    await page.mouse.up();
+    expect(isClose((await background()).color, expected[1])).toBe(true);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect((await background()).color).toBe((await suggested.nth(1).getAttribute('aria-label')).toLowerCase());
+
+    await page.getByLabel('Background color', { exact: true }).fill('b16cab');
+    await page.getByRole('button', { name: 'fit the photo' }).click();
+    await expect(page.getByText(/hides the color/)).toHaveCount(0);
+    await expect(page.getByRole('slider', { name: 'Blur strength' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add slide' }).click();
+    await page.getByRole('button', { name: 'Slide 1', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Use on all slides' }).click();
+    expect(await background(1)).toMatchObject({ on: true, source: 'color', color: '#b16cab' });
+});
+
 test('pictures: photo, background, taking one over, and using it everywhere', async ({ page }) => {
     await openEditor(page);
     await tab(page, 'Image');

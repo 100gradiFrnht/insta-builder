@@ -25,7 +25,8 @@ export const createTextbox = (text = 'Your text here', style = {}) => ({
 export const createSlide = (more = {}) => ({
     id: newId(),
     photo: { assetId: null, ...PLACEMENT, credit: '' },
-    background: { on: false, source: 'photo', assetId: null, blur: 50, ...PLACEMENT },
+    // `source`: 'photo' and 'picture' are blurred, 'color' is plain
+    background: { on: false, source: 'photo', assetId: null, color: null, blur: 50, ...PLACEMENT },
     logo: 'white',
     // `preset` is a copy of what the slide needs from its banner preset, so it survives the preset's deletion
     banner: { on: true, preset: { id: 'custom', name: 'Custom', emoji: '', dots: ['🔵'] }, text: 'Custom', style: { ...DEFAULT_BANNER_STYLE } },

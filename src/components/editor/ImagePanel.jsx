@@ -6,6 +6,7 @@ import { getAsset } from '../../storage/assets';
 import { maxEventLogoScale } from '../../drawing/logo';
 import { isDarkLogo } from '../../utils/builtInLogos';
 import { Button, Collapse, Field, Heading, NumberInput, Section, Segmented, Slider, Switch, TextField, cx } from '../ui/controls';
+import { BackgroundColor, FALLBACK_COLOR, usePhotoColors } from './BackgroundColor';
 import { PhotoFromLink } from './PhotoFromLink';
 import { ZOOM, usePlacement } from './Stage';
 
@@ -39,6 +40,8 @@ function BackgroundSection({ target, setTarget, isDesktop }) {
     const { background } = slide;
     const set = (changes, group) => dispatch({ type: 'setBackground', slideId: slide.id, changes, group });
     const own = background.source === 'picture';
+    const plain = background.source === 'color';
+    const photoColors = usePhotoColors(background.on ? getAsset(slide.photo.assetId) : null);
     const picture = own ? getAsset(background.assetId) : null;
     const others = post.slides
         .map((s, i) => ({ id: s.id, number: i + 1, background: s.background }))
@@ -51,7 +54,12 @@ function BackgroundSection({ target, setTarget, isDesktop }) {
             </div>
             {background.on && (
                 <>
-                    <Segmented label="Background picture" value={background.source} onChange={source => set({ source })} options={[{ value: 'photo', label: 'Same photo' }, { value: 'picture', label: 'Other picture' }]} />
+                    <Segmented
+                        label="Background type" value={background.source}
+                        onChange={source => set({ source, ...(source === 'color' && !background.color && { color: photoColors?.common[0] ?? FALLBACK_COLOR }) })}
+                        options={[{ value: 'photo', label: 'Same photo' }, { value: 'picture', label: 'Other picture' }, { value: 'color', label: 'Color' }]}
+                    />
+                    {plain && <BackgroundColor colors={photoColors} onChange={(color, group) => set({ color }, group && `background-color-${slide.id}-${group}`)} />}
                     {own && (
                         <Picture
                             asset={picture}
@@ -81,7 +89,7 @@ function BackgroundSection({ target, setTarget, isDesktop }) {
                             </div>
                         </div>
                     )}
-                    <Slider label="Blur strength" min={0} max={250} value={background.blur} onChange={blur => set({ blur }, `blur-${slide.id}`)} />
+                    {!plain && <Slider label="Blur strength" min={0} max={250} value={background.blur} onChange={blur => set({ blur }, `blur-${slide.id}`)} />}
                     {!isDesktop && picture && (
                         <div>
                             <div className="mb-1.5 text-xs text-gray-200" aria-hidden>Drag and pinch moves the</div>
@@ -109,7 +117,7 @@ function FineTune({ target, setTarget, isDesktop }) {
     return (
         <Section>
             <Collapse title="Fine-tune position" hint="Zoom, X, Y, rotation">
-                {slide.background.on && <Segmented label="What to move" value={active} onChange={setTarget} options={[{ value: 'photo', label: 'Photo' }, { value: 'background', label: 'Background' }]} />}
+                {slide.background.on && slide.background.source !== 'color' && <Segmented label="What to move" value={active} onChange={setTarget} options={[{ value: 'photo', label: 'Photo' }, { value: 'background', label: 'Background' }]} />}
                 {row('Zoom (%)', 'zoom', ZOOM.min, ZOOM.max, 0.01, v => Math.round(v * 100), v => v / 100)}
                 {row('Left and right', 'x', -1000, 1000, 1)}
                 {row('Up and down', 'y', -1000, 1000, 1)}

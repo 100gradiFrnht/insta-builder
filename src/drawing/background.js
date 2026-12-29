@@ -5,10 +5,17 @@ import { canvasRGBA } from 'stackblur-canvas';
 const blurred = new Map();
 const KEEP = 3;
 
-// The blurred picture behind the photo: the photo itself or another picture
+// Behind the photo: a plain color, or a blurred picture, which is the photo itself or another one
 export function drawBackground(ctx, dimensions, slide, { image, createCanvas }) {
-    const { on, source, assetId, blur, zoom, x, y, rotation } = slide.background;
+    const { on, source, assetId, color, blur, zoom, x, y, rotation } = slide.background;
     if (!on) return;
+    if (source === 'color') {
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, dimensions.width, dimensions.height);
+        ctx.restore();
+        return;
+    }
     // Until another picture is chosen, the photo is used
     const sourceId = source === 'picture' && assetId ? assetId : slide.photo.assetId;
     const blurSourceImage = image(sourceId);

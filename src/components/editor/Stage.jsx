@@ -14,7 +14,7 @@ const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, z));
 export function usePlacement(target) {
     const { post, slide, dispatch } = useEditor();
     const usesPicture = slide.background.on && slide.background.source === 'picture' && slide.background.assetId;
-    const active = target === 'background' && slide.background.on ? 'background' : 'photo';
+    const active = target === 'background' && slide.background.on && slide.background.source !== 'color' ? 'background' : 'photo';
     const placement = slide[active];
     const asset = getAsset(active === 'photo' || !usesPicture ? slide.photo.assetId : slide.background.assetId);
     const set = (changes, group = `place-${slide.id}-${active}-${Object.keys(changes)}`) => dispatch({

@@ -170,3 +170,9 @@ test('an untouched post is recognised', () => {
     expect(isUntouched(readPost(JSON.parse(JSON.stringify(createPost())), () => false))).toBe(true); // a reopened draft
     expect(isUntouched(run(createPost(), { type: 'setMoreLink', link: 'x' }))).toBe(false);
 });
+
+test('a plain background color survives saving, and a broken one becomes the photo', () => {
+    const reopen = (background) => readPost(JSON.parse(JSON.stringify(post(createSlide({ background: { ...createSlide().background, ...background } })))), () => false).slides[0].background;
+    expect(reopen({ on: true, source: 'color', color: '#b16cab' })).toMatchObject({ on: true, source: 'color', color: '#b16cab' });
+    expect(reopen({ on: true, source: 'color', color: 'red' })).toMatchObject({ on: true, source: 'photo', color: null });
+});

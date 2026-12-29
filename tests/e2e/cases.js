@@ -92,6 +92,8 @@ export const cases = {
     'background-same-photo': { photo: { ...wide, zoom: 0.6 }, background: {} },
     'background-other-picture': { photo: { ...wide, zoom: 0.6 }, background: { file: 'photo-tall.png', blur: 20 } },
     'background-moved': { size: '1:1', photo: { ...tall, zoom: 0.5 }, background: { blur: 80, zoom: 1.8, x: 150, y: -60, rotation: 180 } },
+    'background-color': { photo: { ...wide, zoom: 0.6 }, background: { color: '#b16cab' } },
+    'background-color-no-photo': { size: '9:16', background: { color: '#1c2a4a' } },
     'background-no-photo': { background: { file: 'photo-tall.png', blur: 10 } },
 };
 
